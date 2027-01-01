@@ -105,6 +105,13 @@ struct BackgroundSettings: View {
   @ObservedObject var monitors: Monitors
   @ObservedObject var fans: Fans
   @State private var showing = false
+
+  private func setting(_ label: String, _ value: Binding<Bool>) -> some View {
+    Toggle(isOn: value) {
+      Text(label).frame(maxWidth: .infinity, alignment: .leading)
+    }.toggleStyle(.switch).tint(.teal)
+  }
+
   var body: some View {
     Button { showing.toggle() } label: { Image(systemName: "gearshape") }
       .buttonStyle(.borderless)
@@ -112,15 +119,13 @@ struct BackgroundSettings: View {
       .accessibilityLabel("Settings").help("Settings")
       .popover(isPresented: $showing) {
         VStack(alignment: .leading, spacing: 10) {
-          Toggle("Run in background", isOn: $app.background).toggleStyle(.switch)
-            .tint(.teal).font(.headline)
+          setting("Run in background", $app.background)
           Text("Close → menu bar · No Dock icon").font(.caption).foregroundStyle(.secondary)
-          Toggle("Floating monitors", isOn: Binding(
+          setting("Floating monitors", Binding(
             get: { monitors.pinned }, set: { _ in monitors.toggle() }
-          )).toggleStyle(.switch).tint(.teal)
+          ))
           Divider()
-          Toggle("Smart switching", isOn: $fans.smartSwitching)
-            .toggleStyle(.switch).tint(.teal)
+          setting("Smart switching", $fans.smartSwitching)
           HStack {
             Label("≥\(SmartSwitch.hot)° → Smart", systemImage: "arrow.up")
               .foregroundStyle(.orange)
@@ -130,7 +135,7 @@ struct BackgroundSettings: View {
           }.font(.callout.weight(.medium)).monospacedDigit()
             .opacity(fans.smartSwitching ? 1 : 0.5)
             .help("Peak ≥70°C for 2s starts Smart. Peak ≤60°C for 20s returns to macOS.")
-          Text("90°C · Safety override → macOS").font(.caption).foregroundStyle(.secondary)
+          Text("90°C safety cutoff → macOS").font(.caption).foregroundStyle(.secondary)
         }.fixedSize(horizontal: false, vertical: true).frame(width: 248).padding(16)
       }
   }
