@@ -106,7 +106,12 @@ animation is illustrative and slows or speeds up with measured RPM.
 The **Smart** menu saves a choice of Peak, CPU or GPU. Peak uses the
 highest eligible reading across 16 monitored keys. The live label identifies
 the current leader independently of the chosen source. CPU E and CPU P
-are efficiency and performance readings. Chip covers TCMb and TCMz.
+are efficiency and performance readings. CPU cores and GPU each show the highest value within their own group.
+The asterisk marks inferred labels. [OSHI](https://www.oshi.ooo/xref/oshi/util/platform/mac/SmcUtil.html)
+identifies TCMz as the CPU die maximum and TCMb as its average. These
+firmware readings can differ from the subset of core sensors Vanelet reads.
+The dropdown and expanded monitor explain changes to the requested RPM.
+Actual speeds can lag behind that target.
 The exact physical sensor locations are undocumented. The grouping uses
 [this M4 sensor map](https://github.com/exelban/stats/blob/master/Modules/Sensors/values.swift)
 and readings observed on this Mac.

@@ -43,11 +43,32 @@ struct CompactControls: View {
   }
 }
 
+struct SmartReason: View {
+  let fans: Fans
+  @Environment(\.accessibilityReduceMotion) private var reduce
+
+  var body: some View {
+    let active = fans.mode == .smart
+    HStack(spacing: 5) {
+      if active {
+        Image(systemName: fans.scenario.symbol).foregroundStyle(fans.thermalColor)
+          .frame(width: 14).accessibilityHidden(true)
+      }
+      Text(active ? fans.scenario.reason : fans.hint)
+    }
+    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+    .contentTransition(.opacity)
+    .animation(reduce ? nil : .easeInOut(duration: 0.18), value: active ? fans.scenario : nil)
+    .help(active ? fans.readings.smartSummary(fans.source) + ". Target change, measured fan speeds may lag." : fans.hint)
+  }
+}
+
 struct QuickPanel: View {
   @ObservedObject var app: Delegate
   let fans: Fans
   @ObservedObject var monitors: Monitors
   let openWindow: () -> Void
+  @State private var explainPeak = false
   @State private var settings = false
   @State private var sliding = false
   @Environment(\.accessibilityReduceMotion) private var reduce
@@ -90,9 +111,22 @@ struct QuickPanel: View {
           .contentTransition(.opacity)
           .animation(motion, value: fans.status)
         Spacer(minLength: 2)
-        Text(fans.readings.available ? fans.readings.leader + " · " + fans.readings.key : "—")
-          .font(.caption).foregroundStyle(Color.secondary)
+        Button {
+          withAnimation(motion) { explainPeak.toggle() }
+        } label: {
+          HStack(spacing: 4) {
+            PeakLabel(readings: fans.readings)
+            Image(systemName: explainPeak ? "info.circle.fill" : "info.circle")
+          }.font(.caption).foregroundStyle(Color.secondary)
+        }.buttonStyle(.plain)
+          .accessibilityLabel("Explain Peak, " + fans.readings.peakLabel)
+          .accessibilityValue(explainPeak ? "Expanded" : "Collapsed")
       }.foregroundStyle(fans.thermalColor).lineLimit(1).minimumScaleFactor(0.85)
+      if explainPeak {
+        Text(fans.readings.peakHelp).font(.caption).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .transition(.opacity)
+      }
       ThermalValues(readings: fans.readings, selected: fans.source, select: fans.setSource, spread: true)
       HStack(spacing: 10) {
         ForEach(0..<2, id: \.self) { i in
@@ -109,10 +143,8 @@ struct QuickPanel: View {
         }
       }
       CompactControls(fans: fans, sliding: $sliding)
-      Text(fans.countdown != nil && !fans.cooling ? fans.readings.smartSummary(fans.source) : fans.hint)
-        .font(.caption).foregroundStyle(.secondary)
+      SmartReason(fans: fans)
         .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-        .contentTransition(.opacity).animation(motion, value: fans.selectedMode)
       Divider()
       HStack {
         Toggle(isOn: Binding(get: { fans.smartSwitching }, set: fans.setSwitching)) {

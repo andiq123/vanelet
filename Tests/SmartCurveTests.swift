@@ -5,6 +5,7 @@ struct SmartCurveTests {
     var rpm = 2800.0
     for t in [55.0, 55, 85, 55, 55] {
       rpm = curve.next(temperature: t, minimum: 2500, current: rpm)
+      precondition(curve.scenario == .steady)
       precondition(rpm == 2800, "A single spike should not change target RPM")
     }
     precondition(SmartCurve.initial(peak: 75, minimum: 2500) == 4200)
@@ -16,16 +17,26 @@ struct SmartCurveTests {
       if step == 1 { precondition(next == 7826) }
       rpm = next
     }
-    precondition(rpm == 7826)
+    precondition(rpm == 7826 && curve.scenario == .maximum)
     for _ in 0..<8 {
       precondition(curve.next(temperature: 50, minimum: 2500, current: rpm) == rpm)
     }
+    precondition(curve.scenario == .checking)
     for _ in 0..<80 {
       let next = curve.next(temperature: 50, minimum: 2500, current: rpm)
+      if next < rpm { precondition(curve.scenario == .easing) }
       precondition(next <= rpm && rpm - next <= 80 && next >= 2800)
       rpm = next
     }
     precondition(rpm <= 2950)
+    // A briefly idle sensor bank can drop the reported die maximum by 20°C.
+    var dip = SmartCurve(temperature: 77)
+    var target = 4200.0
+    for _ in 0..<12 { target = dip.next(temperature: 77, minimum: 2500, current: target) }
+    for tick in 0..<16 {
+      let t = tick < 4 ? 57.0 : 77.0
+      precondition(dip.next(temperature: t, minimum: 2500, current: target) == target)
+    }
     var high = SmartCurve(temperature: 88)
     precondition(high.next(temperature: 88, minimum: 7800, current: 7826) == 7826)
     // A short compile burst, rising sustained load, plateau and rebound.
@@ -36,6 +47,7 @@ struct SmartCurveTests {
       precondition(next >= demand && next <= demand + 500)
       demand = next
     }
+    precondition(load.scenario == .rising)
     precondition(demand >= 5700, "Rising load should lead the old curve")
     for _ in 0..<90 {
       demand = load.next(temperature: 70, minimum: 2500, current: demand)

@@ -121,7 +121,7 @@ private struct ThermalCard: View {
     }.padding(12).background {
       RoundedRectangle(cornerRadius: 14).fill(thermal.opacity(0.10))
     }
-      .help("Peak across chip, CPU and GPU readings. At 90°C only verified maximum Smart cooling can continue.")
+      .help("\(fans.readings.peakHelp) At 90°C only verified maximum Smart cooling can continue.")
   }
 }
 

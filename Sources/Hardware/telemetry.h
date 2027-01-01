@@ -14,6 +14,7 @@ Telemetry sample_telemetry(double (*read_key)(const char *));
 typedef struct {
     double previous, older, filtered, stable, rise;
     uint32_t cool_ticks;
+    bool rising, max_cooling;
 } CurveState;
 
 double smart_curve_step(CurveState *state, double input, double minimum, double current);

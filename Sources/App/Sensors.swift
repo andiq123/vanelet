@@ -23,6 +23,30 @@ struct Readings: Equatable {
   var leader = "—"
   var key = "—"
 
+  var peakName: String {
+    switch key {
+    case "TCMz": "CPU die max*"
+    case "TCMb": "CPU die avg*"
+    default: leader
+    }
+  }
+
+  var peakLabel: String { available && peak >= 0 ? "\(peakName) · \(key)" : "—" }
+
+  var peakHelp: String {
+    guard available, peak >= 0 else { return "Peak unavailable" }
+    let detail = switch key {
+    case "TCMz": "* TCMz likely reports the hottest point on the CPU die."
+    case "TCMb": "* TCMb likely reports the CPU die average."
+    case _ where leader == "CPU E": "\(key) is an efficiency core reading."
+    case _ where leader == "CPU P": "\(key) is a performance core reading."
+    default: "\(key) is a \(leader) reading."
+    }
+    return "Peak is the highest current reading across up to 16 sensors. " + detail
+      + (leader == "Chip" ? " Apple hasn’t confirmed this mapping." : "")
+      + " CPU cores and GPU each show the highest reading in their own group."
+  }
+
   init() {}
 
   init(_ data: Telemetry) {
@@ -66,7 +90,7 @@ struct SensorMenu: View {
           fans.setSource(source)
         } label: {
           Label(
-            source.rawValue + (temperature < 0 ? "   —" : "   \(temperature)°C"),
+            (source == .cpu ? "CPU cores" : source.rawValue) + (temperature < 0 ? "   —" : "   \(temperature)°C"),
             systemImage: source == fans.source ? "checkmark" : source.symbol)
         }.disabled(temperature < 0)
       }
@@ -84,13 +108,13 @@ struct PeakLabel: View {
   let readings: Readings
   @Environment(\.accessibilityReduceMotion) var reduce
   var body: some View {
-    Text("\(readings.leader) · \(readings.key)")
+    Text(readings.peakLabel)
       .font(.system(size: 10, weight: .medium, design: .rounded))
       .foregroundStyle(.secondary)
       .lineLimit(1).minimumScaleFactor(0.9)
       .contentTransition(.opacity)
       .animation(reduce ? nil : .easeInOut(duration: 0.18), value: readings.key)
-      .help("Hottest sensor now · E = efficiency, P = performance")
+      .help(readings.peakHelp)
   }
 }
 
@@ -116,7 +140,11 @@ struct ThermalValues: View {
         let value = readings[source]
         let active = source == selected
         let tint: Color = value >= 90 ? .red : value >= 80 ? .orange : .teal
-        let label = compact && source == .peak ? "Peak · \(readings.leader)" : source.rawValue
+        let label = switch source {
+        case .peak where compact: readings.leader == "Chip" ? "Peak · CPU*" : "Peak · \(readings.leader)"
+        case .cpu: compact ? "Cores" : "CPU cores"
+        default: source.rawValue
+        }
         let layout =
           compact ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 4))
         Button {
@@ -133,7 +161,7 @@ struct ThermalValues: View {
               .animation(reduce ? nil : .easeInOut(duration: 0.16), value: label)
           }
           .lineLimit(1).minimumScaleFactor(0.85)
-          .frame(width: compact ? (source == .peak ? 63 : 37) : (spread ? 86 : 68), height: compact || spread ? 28 : 21)
+          .frame(width: compact ? (source == .peak ? 63 : 37) : (spread ? 86 : source == .cpu ? 78 : 63), height: compact || spread ? 28 : 21)
           .background {
             if hovered == source && !active {
               RoundedRectangle(cornerRadius: 8).fill(.primary.opacity(0.09))
@@ -157,11 +185,11 @@ struct ThermalValues: View {
           }
         }
         .accessibilityAddTraits(active ? .isSelected : [])
-        .accessibilityHint("Choose this temperature for Smart")
+        .accessibilityHint(source == .peak ? readings.peakHelp + " Choose Peak for Smart." : "Choose this temperature for Smart")
         .accessibilityLabel(spokenLabel(label, value: value, active: active))
         .help(
           source == .peak
-            ? "Peak is the hottest chip, CPU or GPU sensor right now. \(readings.leader) · \(readings.key). Click to follow Peak."
+            ? readings.peakHelp + " Click to follow Peak."
             : "Click to have Smart follow the hottest \(source.rawValue) reading. Peak takes priority at 80°C."
         )
       }

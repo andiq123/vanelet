@@ -13,7 +13,7 @@ See what’s heating up your Mac and adjust both fans from a floating monitor. B
 
 1. Open the DMG and drag **Vanelet** into **Applications**. Launch it there.
 2. To control fans, quit other fan utilities and click **Enable**. Allow Vanelet in **System Settings → General → Login Items & Extensions**.
-3. Choose **Smart** for gradual cooling. Click **Peak** for the hottest chip, CPU or GPU sensor, or select **CPU** or **GPU** directly.
+3. Choose **Smart** for gradual cooling. Choose **Peak** for the hottest current reading, or follow **CPU cores** or **GPU**. Click ⓘ in the menu bar dropdown to identify the peak sensor.
 
 **Auto** gives control to macOS. **Boost** adds 1,200 RPM. **Manual** sets one speed for both fans.
 

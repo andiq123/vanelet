@@ -8,6 +8,8 @@ pub struct Curve {
     stable: f64,
     rise: f64,
     cool_ticks: u32,
+    rising: bool,
+    max_cooling: bool,
 }
 
 #[no_mangle]
@@ -34,21 +36,22 @@ pub extern "C" fn smart_curve_step(
     } else {
         (state.rise * 0.5 + delta * 0.5).min(3.)
     };
-    let rising = stable >= 65. && state.rise >= 1.25;
+    state.rising = stable >= 65. && state.rise >= 1.25;
     let gain = if stable <= state.filtered {
         0.12
-    } else if rising {
+    } else if state.rising {
         0.5
     } else {
         0.32
     };
     state.filtered += gain * (stable - state.filtered);
 
-    if stable >= 80. {
+    state.max_cooling = stable >= 80.;
+    if state.max_cooling {
         state.cool_ticks = 0;
         return 7826.;
     }
-    let demand = state.filtered + if rising { state.rise } else { 0. };
+    let demand = state.filtered + if state.rising { state.rise } else { 0. };
     let base = (minimum + 300.).min(7826.);
     let fraction = ((demand - 55.) / 25.).clamp(0., 1.);
     let target = (base + fraction * (7826. - base)).round();
@@ -63,5 +66,5 @@ pub extern "C" fn smart_curve_step(
     if target < current + 100. {
         return current;
     }
-    target.min(current + if rising || stable >= 73. { 500. } else { 300. })
+    target.min(current + if state.rising || stable >= 73. { 500. } else { 300. })
 }

@@ -44,10 +44,17 @@ enum FanService {
     precondition(snapshot.speeds.0 == 2351 && snapshot.targets.1 == -1)
     precondition(readings.available && readings.cpu == 83 && readings.gpu == 83)
     precondition(readings.key == "Tg05" && readings.leader == "GPU")
+    let die = Readings(sample_telemetry { name in
+      let key = String(cString: name!)
+      return key == "TCMz" ? 77 : key.hasPrefix("Tg") ? 50 : 53
+    })
+    precondition(die.peakLabel == "CPU die max* · TCMz")
+    precondition(die.peak == 77 && die.cpu == 53 && die.gpu == 50)
     let missing = Readings(sample_telemetry { name in
       String(cString: name!) == "TCMz" ? .nan : 66
     })
     precondition(!missing.available && missing.missingKey == "TCMz" && missing.key == "TCMb")
+    precondition(missing.peakLabel == "—")
     var mixed = Readings()
     mixed.cpu = 60
     mixed.gpu = 68

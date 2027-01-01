@@ -1,6 +1,41 @@
 // One sample every half second while both fans are confirmed in manual mode.
 // Sensor checks and return to macOS bypass this filter.
+enum SmartScenario: String {
+  case starting = "Starting"
+  case rising = "Fast rise"
+  case increasing = "Ramp up"
+  case steady = "Stable"
+  case checking = "Checking"
+  case easing = "Cooling"
+  case maximum = "Max"
+  case protection = "Max hold"
+
+  var symbol: String {
+    switch self {
+    case .starting, .checking: "hourglass"
+    case .rising, .increasing: "arrow.up.right"
+    case .steady: "arrow.right"
+    case .easing: "arrow.down.right"
+    case .maximum, .protection: "wind"
+    }
+  }
+
+  var reason: String {
+    switch self {
+    case .starting: "Starting Smart"
+    case .rising: "Raise target · Temperature rising fast"
+    case .increasing: "Raise target · Catching up to curve"
+    case .steady: "Hold · Near curve target"
+    case .checking: "Hold · Confirming cooldown"
+    case .easing: "Lower target · Sustained cooldown"
+    case .maximum: "Max target · Sustained heat ≥80°C"
+    case .protection: "Hold max · Peak ≥90°C"
+    }
+  }
+}
+
 struct SmartCurve {
+  private(set) var scenario = SmartScenario.starting
   private var state: CurveState
 
   static func initial(peak: Int, minimum: Int) -> Double {
@@ -9,11 +44,21 @@ struct SmartCurve {
 
   init(temperature: Double) {
     state = CurveState(previous: temperature, older: temperature, filtered: temperature,
-                       stable: temperature, rise: 0, cool_ticks: 0)
+                       stable: temperature, rise: 0, cool_ticks: 0, rising: false, max_cooling: false)
   }
 
   mutating func next(temperature: Double, minimum: Double, current: Double) -> Double {
-    smart_curve_step(&state, temperature, minimum, current)
+    let next = smart_curve_step(&state, temperature, minimum, current)
+    if state.max_cooling {
+      scenario = .maximum
+    } else if next > current {
+      scenario = state.rising ? .rising : .increasing
+    } else if next < current {
+      scenario = .easing
+    } else {
+      scenario = state.cool_ticks > 0 ? .checking : .steady
+    }
+    return next
   }
 }
 

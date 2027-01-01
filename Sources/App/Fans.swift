@@ -134,6 +134,7 @@ enum Mode: String, CaseIterable {
     if let key = readings.missingKey { return "Missing sensor · \(key)" }
     return "Safety hold · ≤78°C · \(recovery.remaining ?? 0)s"
   }
+  private(set) var scenario = SmartScenario.starting
   @ObservationIgnored private var curve = SmartCurve(temperature: 55)
 
   func canSelect(_ choice: Mode) -> Bool {
@@ -144,7 +145,7 @@ enum Mode: String, CaseIterable {
   var thermalColor: Color { temperature >= 90 ? .red : temperature >= 80 ? .orange : .teal }
   var hint: String {
     if cooling { return recoveryLabel }
-    if mode == .smart && temperature >= 80 { return "Peak \(temperature)° → Max cooling" }
+    if mode == .smart && (scenario == .maximum || scenario == .protection) { return scenario.reason }
     if smartCycle, let remaining = switchTimer.remaining {
       return "Peak \(temperature)° → \(standby ? "Smart" : "Auto") in \(remaining)s"
     }
@@ -203,6 +204,7 @@ enum Mode: String, CaseIterable {
     case .manual: rpm = max(rpm, Double(minimum))
     case .smart:
       if wasAuto { rpm = SmartCurve.initial(peak: live.peak, minimum: minimum) }
+      scenario = .starting
       curve = SmartCurve(temperature: live.input(source))
     }
     if wasAuto && !busy { authorize() }
@@ -295,14 +297,17 @@ enum Mode: String, CaseIterable {
     }
     if mode == .smart {
       if holdMax {
+        scenario = .protection
         curve = SmartCurve(temperature: Double(temperature))
       } else if auto {
         minimum = max(minimum, floor)
         rpm = SmartCurve.initial(peak: temperature, minimum: minimum)
+        scenario = .starting
         curve = SmartCurve(temperature: live.input(source))
       } else if manual && authorized && sample % 2 == 0 {
         rpm = curve.next(
           temperature: live.input(source), minimum: Double(minimum), current: rpm)
+        if scenario != curve.scenario { scenario = curve.scenario }
       }
     }
     if client >= 0 {

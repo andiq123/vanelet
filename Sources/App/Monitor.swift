@@ -118,6 +118,13 @@ struct MonitorStrip: View {
             Text("\(countdown.seconds)s").foregroundStyle(.teal)
               .contentTransition(.opacity)
           }.frame(width: 45)
+        } else if fans.mode == .smart {
+          Image(systemName: fans.scenario.symbol).foregroundStyle(fans.thermalColor).frame(width: 14)
+          VStack(spacing: 0) {
+            Text("Smart").font(.system(size: 11, weight: .semibold))
+            Text(fans.scenario.rawValue).font(.system(size: 9, weight: .medium))
+              .foregroundStyle(fans.thermalColor).minimumScaleFactor(0.85)
+          }.frame(width: 45).contentTransition(.opacity)
         } else {
           Image(
             systemName: fans.systemActive
@@ -131,6 +138,7 @@ struct MonitorStrip: View {
           .frame(width: 45, alignment: .leading)
         }
       }.animation(motion, value: fans.countdown?.seconds)
+      .animation(motion, value: fans.scenario)
       Divider().frame(height: 13)
       ThermalValues(
         readings: fans.readings, selected: fans.source, select: fans.setSource, compact: true)
@@ -182,6 +190,7 @@ struct MonitorStrip: View {
       .accessibilityLabel(
         "Toggle Vanelet window, \(fans.status), fans \(fans.speeds[0]) and \(fans.speeds[1]) RPM"
       )
+      .accessibilityHint(fans.mode == .smart ? fans.scenario.reason : fans.hint)
       .accessibilityAddTraits(.isButton).accessibilityAction { toggleWindow() }
   }
 
@@ -190,11 +199,9 @@ struct MonitorStrip: View {
       CompactControls(fans: fans, sliding: $sliding)
       HStack(spacing: 5) {
         VStack(alignment: .leading, spacing: 1) {
-          Text(fans.standby || fans.countdown != nil ? fans.hint : fans.readings.smartSummary(fans.source))
-            .font(.system(size: 11, weight: .medium)).monospacedDigit()
-            .contentTransition(.opacity).animation(motion, value: fans.source)
-            .help(fans.standby ? "Select macOS to pause until launch or wake." : "Smart uses at least Peak minus 8°C before smoothing.")
-          Text("Peak = hottest sensor now · \(fans.readings.leader) (\(fans.readings.key))")
+          SmartReason(fans: fans)
+          Text("Peak · \(fans.readings.peakLabel)")
+            .help(fans.readings.peakHelp)
             .font(.system(size: 10)).foregroundStyle(.secondary)
             .contentTransition(.opacity).animation(motion, value: fans.readings.key)
         }.lineLimit(1).minimumScaleFactor(0.9)
