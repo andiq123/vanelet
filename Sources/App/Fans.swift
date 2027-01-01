@@ -91,7 +91,7 @@ enum Mode: String, CaseIterable {
   // The saved preference alone doesn't mean a controller session is armed.
   func setSwitching(_ enabled: Bool) {
     if enabled {
-      guard ready, mode == .auto || mode == .smart else { return }
+      guard canArm || (ready && mode == .smart) else { return }
       smartSwitching = true
       if mode == .auto && !standby { select(.smart) }
     } else {
@@ -99,6 +99,8 @@ enum Mode: String, CaseIterable {
     }
   }
 
+  private var missingSince: Double?
+  @Published private(set) var canArm = false
   private var recovery = SmartRecovery()
   private var switchTimer = SmartSwitch()
   @Published private(set) var standby = false
@@ -107,13 +109,15 @@ enum Mode: String, CaseIterable {
   var smartCycle: Bool { selectedMode == .smart && smartSwitching }
   var menuTitle: String {
     if cooling { return "Protection" }
+    if mode == .smart && temperature >= 90 { return "Max" }
     if standby && systemActive { return "Auto ↻" }
     if mode == .auto { return systemActive ? "Auto" : "Check" }
     if systemActive || !authorized { return "Starting…" }
     return smartCycle ? "Smart ↻" : mode.rawValue
   }
   var recoveryLabel: String {
-    "Safety hold · ≤78°C · \(recovery.remaining ?? 0)s"
+    if let key = readings.missingKey { return "Missing sensor · \(key)" }
+    return "Safety hold · ≤78°C · \(recovery.remaining ?? 0)s"
   }
   private var curve = SmartCurve(temperature: 55)
 
@@ -127,6 +131,7 @@ enum Mode: String, CaseIterable {
   var thermalColor: Color { temperature >= 90 ? .red : temperature >= 80 ? .orange : .teal }
   var hint: String {
     if cooling { return recoveryLabel }
+    if mode == .smart && temperature >= 80 { return "Peak \(temperature)° → Max cooling" }
     if smartCycle, let remaining = switchTimer.remaining {
       return "Peak \(temperature)° → \(standby ? "Smart" : "Auto") in \(remaining)s"
     }
@@ -142,14 +147,14 @@ enum Mode: String, CaseIterable {
     case .auto:
       return smartSwitching ? "Switching off · Select Smart to arm" : "macOS controls both fans."
     case .smart:
-      return readings.smartSummary(source) + (smartSwitching ? " · ≤\(thresholds.cool)° for \(delays.cool)s → Auto" : " · Safety at 90°C")
+      return readings.smartSummary(source) + (smartSwitching ? " · ≤\(thresholds.cool)° for \(delays.cool)s → Auto" : " · Peak priority")
     case .boost: return "1,200 RPM above starting speed · Auto at 90°C"
     case .manual: return "Changes apply live · Auto at 90°C"
     }
   }
 
   func select(_ newMode: Mode, test: Bool = false) {
-    guard newMode == .auto || ready else { return }
+    guard newMode == .auto || ready || (newMode == .smart && smartSwitching && canArm) else { return }
     if newMode == .smart && standby { return }
     recovery = SmartRecovery()
     switchTimer = SmartSwitch()
@@ -177,7 +182,7 @@ enum Mode: String, CaseIterable {
     case .boost: rpm = Double(min(7826, minimum + (test ? 600 : 1200)))
     case .manual: rpm = max(rpm, Double(minimum))
     case .smart:
-      if wasAuto { rpm = min(7826, Double(minimum + 300)) }
+      if wasAuto { rpm = SmartCurve.initial(peak: temperature, minimum: minimum) }
       curve = SmartCurve(temperature: readings.input(source))
     }
     if wasAuto && !busy { authorize() }
@@ -221,18 +226,29 @@ enum Mode: String, CaseIterable {
     let available = (speeds + targets).allSatisfy { $0 >= 0 } && readings.available
     let pressure = ProcessInfo.processInfo.thermalState.rawValue
     let safe = available && readings.valid && pressure < 2 && !other
-    if standby && (!available || other) {
-      select(.auto)
-      note = "Smart canceled · Check sensors and fan control"
+    // A missing sample stops writes immediately. Keep the intent through a
+    // short dropout, but require a complete safety hold before re-arming.
+    if smartCycle && !available {
+      missingSince = missingSince ?? now
+    } else {
+      missingSince = nil
     }
+    let lost = missingSince.map { now - $0 >= 2 } ?? false
+    if smartCycle && (other || lost) {
+      select(.auto)
+      note = other ? "Another controller opened." : "Missing reading · " + (readings.missingKey ?? "Fan RPM")
+    }
+    let verifiedMax = mode == .smart && authorized && manual && rpm == 7826
+      && targets.allSatisfy { $0 == 7826 } && speeds.allSatisfy { (7044...8200).contains($0) }
+    let holdMax = verifiedMax && available && pressure < 2 && !other && temperature >= 90
     if mode == .auto && auto { minimum = min(7826, max(2317, (speeds + targets).max() ?? 0)) }
     if busy && !authorized && deadline.map({ Date() >= $0 }) == true {
       closeSession()
       note = "Controller connection timed out."
     }
-    if standby && !safe && available && !other { recovery.pause(at: now) }
-    if !safe && mode != .auto {
-      if mode == .smart && smartSwitching && available && !other {
+    if standby && !safe && !other { recovery.pause(at: now) }
+    if !safe && !holdMax && mode != .auto {
+      if mode == .smart && smartSwitching && !other {
         standby = true
         recovery.pause(at: now)
       }
@@ -241,9 +257,11 @@ enum Mode: String, CaseIterable {
       note = other ? "Another controller opened." : "Thermal protection · Returning to Auto"
     }
     if mode == .smart {
-      if auto {
+      if holdMax {
+        curve = SmartCurve(temperature: Double(temperature))
+      } else if auto {
         minimum = min(7826, max(minimum, (speeds + targets).max() ?? 0))
-        rpm = min(7826, Double(minimum + 300))
+        rpm = SmartCurve.initial(peak: temperature, minimum: minimum)
         curve = SmartCurve(temperature: readings.input(source))
       } else if manual && authorized && sample % 2 == 0 {
         rpm = curve.next(
@@ -252,7 +270,9 @@ enum Mode: String, CaseIterable {
     }
     if client >= 0 {
       var event: CChar = 0
-      guard serve_ui(client, mode == .auto ? 0 : Int32(rpm), &event) else {
+      // HOLD_MAX is accepted only during an established maximum-speed session.
+      let request: Int32 = mode == .auto ? 0 : (verifiedMax && rpm == 7826 ? -7826 : Int32(rpm))
+      guard serve_ui(client, request, &event) else {
         closeSession()
         note = "Controller disconnected. Check automatic mode."
         return
@@ -286,6 +306,7 @@ enum Mode: String, CaseIterable {
       }
     }
     ready = safe && (mode != .auto || auto) && (!busy || (authorized && client >= 0))
+    canArm = mode == .auto && auto && available && !other && (!busy || authorized)
     if cooling {
       // Clearing the safety hold only re-arms the temperature thresholds.
       switchTimer = SmartSwitch()
@@ -303,6 +324,8 @@ enum Mode: String, CaseIterable {
       status = busy ? "Checking recovery…" : "Check fan control"
     } else if cooling {
       status = "Safety hold"
+    } else if holdMax {
+      status = "Smart · Max"
     } else if !safe {
       status = "Thermal protection"
     } else if busy && !authorized {
@@ -320,6 +343,8 @@ enum Mode: String, CaseIterable {
 
   func closeSession() {
     standby = false
+    canArm = false
+    missingSince = nil
     switchTimer = SmartSwitch()
     recovery = SmartRecovery()
     connectionID = UUID()

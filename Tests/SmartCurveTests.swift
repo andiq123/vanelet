@@ -7,12 +7,16 @@ struct SmartCurveTests {
       rpm = curve.next(temperature: t, minimum: 2500, current: rpm)
       precondition(rpm == 2800, "A single spike should not change target RPM")
     }
-    for _ in 0..<32 {
+    precondition(SmartCurve.initial(peak: 75, minimum: 2500) == 4200)
+    precondition(SmartCurve.initial(peak: 80, minimum: 2500) == 5500)
+    precondition(SmartCurve.initial(peak: 83, minimum: 7800) == 7826)
+    for step in 0..<32 {
       let next = curve.next(temperature: 86, minimum: 2500, current: rpm)
-      precondition(next >= rpm && next - rpm <= 400 && next <= 7826)
+      precondition(next >= rpm && next <= 7826)
+      if step == 1 { precondition(next == 7826) }
       rpm = next
     }
-    precondition(rpm > 7300)
+    precondition(rpm == 7826)
     for _ in 0..<8 {
       precondition(curve.next(temperature: 50, minimum: 2500, current: rpm) == rpm)
     }

@@ -155,7 +155,7 @@ struct Panel: View {
         }
       }.padding(12).background(thermal.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
         .animation(motion, value: thermal)
-        .help("Peak across chip, CPU and GPU readings. All overrides end at 90°C.")
+        .help("Peak across chip, CPU and GPU readings. At 90°C only verified maximum Smart cooling can continue.")
       HStack(spacing: 10) {
         ForEach(0..<2, id: \.self) { i in
           VStack(alignment: .leading, spacing: 7) {
@@ -202,7 +202,7 @@ struct Panel: View {
                 withAnimation(motion) { hovered = inside ? option : nil }
               }
               .contentShape(Rectangle())
-          }.buttonStyle(.plain).disabled(option != .auto && !fans.ready)
+          }.buttonStyle(.plain).disabled(option != .auto && !fans.ready && !(option == .smart && fans.canArm && fans.smartSwitching))
             .accessibilityLabel("\(option.rawValue), \(option.subtitle)")
             .accessibilityAddTraits(selected ? .isSelected : [])
         }

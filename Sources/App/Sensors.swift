@@ -18,6 +18,7 @@ struct Readings {
   var gpu = -1
   var peak = -1
   var available = true
+  var missingKey: String?
   var valid: Bool { available && (10..<90).contains(peak) }
   var leader = "—"
   var key = "—"
@@ -30,8 +31,11 @@ struct Readings {
       for key in keys {
         let t = read(key)
         if idle && (t == 40 || t < 10 || t.isNaN) { continue }
-        if !(10...150).contains(t) { result.available = false }
-        guard (10...150).contains(t) else { continue }
+        guard (10...150).contains(t) else {
+          result.available = false
+          result.missingKey = result.missingKey ?? key
+          continue
+        }
         high = max(high, Int(ceil(t)))
         if t > best || (t == best && key < result.key) {
           best = t
@@ -58,7 +62,7 @@ struct Readings {
     }
   }
   func smartSummary(_ source: Source) -> String {
-    guard valid, self[source] >= 0 else { return "Smart · \(source.rawValue) unavailable" }
+    guard available, self[source] >= 0 else { return "Smart · \(source.rawValue) unavailable" }
     let input = Int(input(source))
     return input > self[source]
       ? "Smart · \(source.rawValue) \(self[source])° · Safety floor \(input)°"
@@ -66,7 +70,7 @@ struct Readings {
   }
   func input(_ source: Source) -> Double {
     // Limit how much a cooler selected group can lower cooling demand.
-    Double(max(self[source], peak - 8))
+    Double(peak >= 80 ? peak : max(self[source], peak - 8))
   }
 }
 
@@ -85,7 +89,7 @@ struct SensorMenu: View {
         }.disabled(temperature < 0)
       }
       Divider()
-      Text("All sensors guard the 90°C cutoff.")
+      Text("Peak ≥80°C takes priority.")
     } label: {
       Label("Smart · \(fans.source.rawValue)", systemImage: fans.source.symbol)
         .font(.caption.weight(.medium)).fixedSize()
@@ -177,7 +181,7 @@ struct ThermalValues: View {
         .help(
           source == .peak
             ? "Peak is the hottest chip, CPU or GPU sensor right now. \(readings.leader) · \(readings.key). Click to follow Peak."
-            : "Click to have Smart follow the hottest \(source.rawValue) reading. The 90°C cutoff still checks every group."
+            : "Click to have Smart follow the hottest \(source.rawValue) reading. Peak takes priority at 80°C."
         )
       }
     }.animation(reduce ? nil : .smooth(duration: 0.22), value: selected)

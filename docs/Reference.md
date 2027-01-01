@@ -53,10 +53,12 @@ Quit other fan controllers first. Choose a preset or move the slider.
 
 - **Auto · macOS** hands both fans back to macOS. Quitting does the same.
 - **Smart · Vanelet** follows the selected temperature source. The curve rises
-  from 300 RPM above the starting floor at 55°C to the maximum at 88°C.
+  from 300 RPM above the starting floor at 55°C to the maximum at 80°C.
+  Smart starts at a minimum of 4200 RPM from 75°C or 5500 RPM from 80°C.
   A three-sample median and slower cooling filter suppress brief changes.
-  Every half second, the target can rise by 200 RPM, or 400 RPM at a
-  median of 82°C or more. It holds until demand stays over 150 RPM below
+  Every half second, demand can rise by 300 RPM, or 500 RPM at 73°C.
+  A median of 80°C requests maximum with the worker limiting live
+  increases to 500 RPM per update. It holds until demand stays over 150 RPM below
   the target for eight samples, then falls by up to 80 RPM per sample.
   Increases under 100 RPM are ignored. Thermal protection and Auto
   bypass the curve.
@@ -80,11 +82,16 @@ By default, at 70°C or above for two continuous
 seconds, Smart takes over. At 60°C or below for 20 continuous seconds,
 macOS takes over. Between thresholds the current controller stays active.
 
-The independent safety cutoff at 90°C immediately requests macOS control.
+At 90°C and above, the worker rejects new overrides. Smart can maintain
+an existing maximum only when both targets are 7826 RPM, both measured
+speeds are 7044–8200 RPM, sensors are valid and thermal pressure stays
+below serious. The worker verifies feedback and a dedicated heartbeat.
+It makes no target changes in this state. Otherwise control returns to
+macOS. Above the limit, enabling Smart only arms recovery.
 After a safety stop the cycle re-arms only after 15 seconds at or below
 78°C with acceptable thermal pressure. A repeat trip within two minutes
 extends this to 45 seconds. Re-arming still requires the hot threshold
-before Smart takes control. Selecting Auto, sleeping, quitting, missing
+before Smart takes control. Selecting Auto, sleeping, quitting, persistent missing
 required readings, another detected fan controller or a lost session
 cancels the cycle. Manual and Boost never restart automatically.
 
@@ -103,10 +110,10 @@ The exact physical sensor locations are undocumented. The grouping uses
 and readings observed on this Mac.
 
 The controller excludes idle performance readings at 40°C or below 10°C
-and ignores missing optional performance keys. A required sensor failure
-or a rounded-up reading of 90°C or higher stops the override regardless
-of source. Before smoothing, Smart limits the difference between its
-input and the hottest reading to 8°C. These are app settings, not Apple
+and ignores missing optional performance keys. Missing required data immediately stops the override.
+A brief UI sampling failure while switching can recover after a safety
+hold. Two seconds of missing readings cancel switching. Before smoothing, Smart limits the difference between its
+input and the hottest reading to 8°C. Peak takes priority from 80°C. These are app settings, not Apple
 limits. The controller only accepts Mac16,8 and its observed fan limits.
 The UI also checks
 macOS thermal pressure, competing Macs Fan Control and sleep notifications.

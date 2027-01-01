@@ -199,7 +199,7 @@ struct MonitorStrip: View {
                   RoundedRectangle(cornerRadius: 9).fill(.secondary.opacity(0.10))
                 }
               }.contentShape(Rectangle())
-          }.disabled(item != .auto && !fans.ready)
+          }.disabled(item != .auto && !fans.ready && !(item == .smart && fans.canArm && fans.smartSwitching))
             .help("\(item.rawValue) · \(item.subtitle)")
             .accessibilityAddTraits(selected ? .isSelected : [])
         }

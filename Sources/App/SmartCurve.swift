@@ -1,10 +1,14 @@
 // One sample every half second while both fans are confirmed in manual mode.
-// The independent thermal cutoff and return to macOS bypass this filter.
+// Sensor checks and return to macOS bypass this filter.
 struct SmartCurve {
   private var previous: Double
   private var older: Double
   private var filtered: Double
   private var coolTicks = 0
+
+  static func initial(peak: Int, minimum: Int) -> Double {
+    Double(min(7826, max(minimum + 300, peak >= 80 ? 5500 : peak >= 75 ? 4200 : 0)))
+  }
 
   init(temperature: Double) {
     previous = temperature
@@ -19,8 +23,12 @@ struct SmartCurve {
     previous = temperature
     filtered += (stable - filtered) * (stable > filtered ? 0.32 : 0.12)
 
+    if stable >= 80 {
+      coolTicks = 0
+      return 7826
+    }
     let base = min(7826, minimum + 300)
-    let fraction = min(1, max(0, (filtered - 55) / 33))
+    let fraction = min(1, max(0, (filtered - 55) / 25))
     let target = (base + fraction * (7826 - base)).rounded()
     let delta = target - current
     if delta < -150 {
@@ -30,7 +38,7 @@ struct SmartCurve {
     }
     coolTicks = 0
     guard delta >= 100 else { return current }
-    return min(target, current + (stable >= 82 ? 400 : 200))
+    return min(target, current + (stable >= 73 ? 500 : 300))
   }
 }
 

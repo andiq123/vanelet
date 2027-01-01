@@ -77,6 +77,26 @@ fn ramp(current: i32, requested: i32, low: i32) -> Result<i32> {
     Ok(requested.clamp(current - 300, current + 500))
 }
 
+// A negative heartbeat can only maintain an already verified Smart maximum.
+// It is never a valid startup request or a speed to write to the SMC.
+const HOLD_MAX: i32 = -7826;
+fn running_temperature(h: &impl Hardware, rpm: i32) -> Result<bool> {
+    match cool(h) {
+        Ok(()) => Ok(false),
+        Err("Thermal cutoff.")
+            if rpm == 7826
+                && (0..2).all(|i| {
+                    h.read(MODE[i]) == 1.
+                        && h.read(TARGET[i]) == 7826.
+                        && (7044.0..=8200.0).contains(&h.read(ACTUAL[i]))
+                }) =>
+        {
+            Ok(true)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn session(h: &mut impl Hardware, mut heartbeat: impl FnMut() -> Result<i32>) -> Result<()> {
     let low = floor(h)?;
     let mut rpm = heartbeat()?;
@@ -143,7 +163,7 @@ fn session(h: &mut impl Hardware, mut heartbeat: impl FnMut() -> Result<i32>) ->
         let mut slow_since = [None, None];
         loop {
             h.wait();
-            cool(h)?;
+            let hot = running_temperature(h, rpm)?;
             if h.read(FLAG) != expected_flag {
                 return Err("Override interrupted.");
             }
@@ -168,8 +188,18 @@ fn session(h: &mut impl Hardware, mut heartbeat: impl FnMut() -> Result<i32>) ->
                     slow_since[i] = None;
                 }
             }
-            let next = ramp(rpm, heartbeat()?, low)?;
-            cool(h)?;
+            let request = heartbeat()?;
+            let still_hot = running_temperature(h, rpm)?;
+            if hot || still_hot {
+                if request != HOLD_MAX {
+                    return Err("Thermal cutoff.");
+                }
+                continue;
+            }
+            if request == HOLD_MAX && rpm == 7826 {
+                continue;
+            }
+            let next = ramp(rpm, request, low)?;
             if next != rpm {
                 apply(h, next, low)?;
                 rpm = next;

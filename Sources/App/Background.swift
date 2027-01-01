@@ -82,7 +82,7 @@ import SwiftUI
     menu.addItem(.separator())
     add("Open Vanelet", #selector(openApp))
     add(monitors.pinned ? "Hide Monitors" : "Show Monitors", #selector(toggleMonitors))
-    if fans.smartCycle || (fans.ready && (fans.mode == .auto || fans.mode == .smart)) {
+    if fans.smartCycle || fans.canArm || (fans.ready && fans.mode == .smart) {
       add("Smart switching", #selector(toggleSwitching))
       menu.items.last?.state = fans.smartCycle ? .on : .off
     }
@@ -122,12 +122,12 @@ struct BackgroundSettings: View {
           Text("Close → menu bar · No Dock icon").font(.caption).foregroundStyle(.secondary)
           Divider()
           setting("Smart switching", Binding(get: { fans.smartCycle }, set: fans.setSwitching))
-            .disabled(!fans.smartCycle && (!fans.ready || (fans.mode != .smart && fans.mode != .auto)))
+            .disabled(!fans.smartCycle && !fans.canArm && !(fans.ready && fans.mode == .smart))
             .help("Turn on to watch Peak and switch automatically.")
           ThresholdSlider(hot: true, thresholds: $fans.thresholds, delays: $fans.delays)
           ThresholdSlider(hot: false, thresholds: $fans.thresholds, delays: $fans.delays)
           HStack {
-            Text("90°C cutoff → macOS").foregroundStyle(.secondary)
+            Text("90°C → verified Max or macOS").foregroundStyle(.secondary)
             Spacer()
             Button {
               fans.thresholds = SwitchTemperatures()
