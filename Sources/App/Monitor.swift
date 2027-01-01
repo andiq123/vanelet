@@ -112,17 +112,26 @@ struct MonitorStrip: View {
   private var header: some View {
     HStack(spacing: 5) {
       windowHandle {
-        Image(
-          systemName: fans.systemActive
-            ? (fans.cooling ? "hourglass" : fans.standby ? "arrow.triangle.2.circlepath" : Mode.auto.symbol) : fans.mode == .auto ? "exclamationmark.triangle" : (fans.smartCycle ? "arrow.triangle.2.circlepath" : fans.mode.symbol)
-        )
-        .foregroundStyle(.teal).frame(width: 14)
-        Text(
-          fans.systemActive
-            ? "macOS" : fans.mode == .auto ? "Check" : fans.testing ? "Test" : fans.mode.rawValue
-        )
-        .frame(width: 45, alignment: .leading)
-      }
+        if let countdown = fans.countdown {
+          Image(systemName: "timer").foregroundStyle(.teal).frame(width: 14)
+          VStack(spacing: 0) {
+            Text("→ " + countdown.target).font(.system(size: 9, weight: .medium))
+            Text("\(countdown.seconds)s").foregroundStyle(.teal)
+              .contentTransition(reduce ? .identity : .numericText(countsDown: true))
+          }.frame(width: 45)
+        } else {
+          Image(
+            systemName: fans.systemActive
+              ? (fans.cooling ? "hourglass" : fans.standby ? "arrow.triangle.2.circlepath" : Mode.auto.symbol) : fans.mode == .auto ? "exclamationmark.triangle" : (fans.smartCycle ? "arrow.triangle.2.circlepath" : fans.mode.symbol)
+          )
+          .foregroundStyle(.teal).frame(width: 14)
+          Text(
+            fans.systemActive
+              ? "macOS" : fans.mode == .auto ? "Check" : fans.testing ? "Test" : fans.mode.rawValue
+          )
+          .frame(width: 45, alignment: .leading)
+        }
+      }.animation(motion, value: fans.countdown?.seconds)
       Divider().frame(height: 13)
       ThermalValues(
         readings: fans.readings, selected: fans.source, select: fans.setSource, compact: true)
@@ -211,7 +220,7 @@ struct MonitorStrip: View {
       }
       HStack(spacing: 5) {
         VStack(alignment: .leading, spacing: 1) {
-          Text(fans.standby ? fans.hint : fans.readings.smartSummary(fans.source))
+          Text(fans.standby || fans.countdown != nil ? fans.hint : fans.readings.smartSummary(fans.source))
             .font(.system(size: 11, weight: .medium)).monospacedDigit()
             .contentTransition(.opacity).animation(motion, value: fans.source)
             .help(fans.standby ? "Select macOS to stop switching." : "Smart uses at least Peak minus 8°C before smoothing.")

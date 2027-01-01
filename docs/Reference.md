@@ -45,7 +45,7 @@ The power button in the expanded strip or the window quits Vanelet
 and requests macOS control. Command-Q does the same. With Run in background enabled,
 closing the window keeps the current mode active without a Dock icon.
 Use the menu bar fan to open the window, change monitor visibility,
-disable automatic recovery or quit. Launching Vanelet starts in Auto.
+disable automatic recovery or quit. Vanelet starts in macOS Auto. If Smart switching was armed, it reconnects to the approved helper after launch or wake and watches fresh readings. The menu bar, window and floating strip show the destination and remaining seconds.
 
 ## Controls
 
@@ -91,9 +91,7 @@ macOS. Above the limit, enabling Smart only arms recovery.
 After a safety stop the cycle re-arms only after 15 seconds at or below
 78°C with acceptable thermal pressure. A repeat trip within two minutes
 extends this to 45 seconds. Re-arming still requires the hot threshold
-before Smart takes control. Selecting Auto, sleeping, quitting, persistent missing
-required readings, another detected fan controller or a lost session
-cancels the cycle. Manual and Boost never restart automatically.
+before Smart takes control. Sleep and quit release both fans. Persistent missing readings, another detected fan controller or a lost session stop the current cycle. Selecting Auto, Manual or Boost or turning switching off clears the saved choice. Manual and Boost never restart automatically.
 
 The app does not intentionally prevent
 idle sleep. The chart shows up to 30 seconds of peak readings. Rotor

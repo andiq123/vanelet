@@ -54,10 +54,20 @@ enum Mode: String, CaseIterable {
   private let connected = smc_open()
   private var activity: NSObjectProtocol?
   private var sample = 0
+  // Remember the user's choice, never the temporary owner of the fans.
+  private var sleeping = false
+  private var resumeAfter = ProcessInfo.processInfo.systemUptime + 1
+  private var resumePending = UserDefaults.standard.bool(forKey: "rememberSmart")
+  private func rememberSmart(_ enabled: Bool) {
+    resumePending = false
+    UserDefaults.standard.set(enabled, forKey: "rememberSmart")
+  }
+
   @Published var smartSwitching = UserDefaults.standard.object(forKey: "autoResumeSmart") as? Bool ?? true {
     didSet {
       UserDefaults.standard.set(smartSwitching, forKey: "autoResumeSmart")
       switchTimer = SmartSwitch()
+      rememberSmart(smartCycle)
       if !smartSwitching {
         if standby { select(.auto) }
         recovery = SmartRecovery()
@@ -107,7 +117,16 @@ enum Mode: String, CaseIterable {
   var selectedMode: Mode { standby ? .smart : mode }
   var cooling: Bool { recovery.remaining != nil }
   var smartCycle: Bool { selectedMode == .smart && smartSwitching }
+  var countdown: (target: String, seconds: Int)? {
+    if cooling {
+      guard recovery.counting, let seconds = recovery.remaining else { return nil }
+      return ("Rearm", seconds)
+    }
+    guard smartCycle, let seconds = switchTimer.remaining else { return nil }
+    return (standby ? "Smart" : "Auto", seconds)
+  }
   var menuTitle: String {
+    if let countdown { return "→ \(countdown.target) \(countdown.seconds)s" }
     if cooling { return "Protection" }
     if mode == .smart && temperature >= 90 { return "Max" }
     if standby && systemActive { return "Auto ↻" }
@@ -139,6 +158,7 @@ enum Mode: String, CaseIterable {
       return "Peak ≥\(thresholds.hot)° for \(delays.hot)s → Smart"
     }
     if !note.isEmpty { return note }
+    if resumePending && serviceEnabled { return "Waiting to resume Smart…" }
     if mode == .auto && !systemActive { return "Waiting for macOS control of both fans." }
     if !serviceEnabled { return "Enable fan control once in Login Items & Extensions." }
     if busy && !authorized { return "Connecting to the signed fan controller…" }
@@ -156,6 +176,11 @@ enum Mode: String, CaseIterable {
   func select(_ newMode: Mode, test: Bool = false) {
     guard newMode == .auto || ready || (newMode == .smart && smartSwitching && canArm) else { return }
     if newMode == .smart && standby { return }
+    rememberSmart(newMode == .smart && smartSwitching)
+    changeMode(newMode, test: test)
+  }
+
+  private func changeMode(_ newMode: Mode, test: Bool = false) {
     recovery = SmartRecovery()
     switchTimer = SmartSwitch()
     standby = false
@@ -189,11 +214,22 @@ enum Mode: String, CaseIterable {
   }
 
   func systemSleep() {
-    select(.auto)
-    note = "Sleep detected · Staying in Auto"
+    sleeping = true
+    closeSession()
+    ready = false
   }
 
-  func tick() {
+  func systemWake(now: Double = ProcessInfo.processInfo.systemUptime) {
+    closeSession()
+    sleeping = false
+    resumeAfter = now + 1 // Allow the previous signed worker to release its socket.
+    ready = false
+    note = ""
+    resumePending = UserDefaults.standard.bool(forKey: "rememberSmart")
+  }
+
+  func tick(now: Double = ProcessInfo.processInfo.systemUptime) {
+    guard !sleeping else { return }
     guard connected else {
       status = "SMC unavailable"
       return
@@ -222,7 +258,6 @@ enum Mode: String, CaseIterable {
     let other = !NSRunningApplication.runningApplications(
       withBundleIdentifier: "com.crystalidea.macsfancontrol"
     ).isEmpty
-    let now = ProcessInfo.processInfo.systemUptime
     let available = (speeds + targets).allSatisfy { $0 >= 0 } && readings.available
     let pressure = ProcessInfo.processInfo.thermalState.rawValue
     let safe = available && readings.valid && pressure < 2 && !other
@@ -235,7 +270,7 @@ enum Mode: String, CaseIterable {
     }
     let lost = missingSince.map { now - $0 >= 2 } ?? false
     if smartCycle && (other || lost) {
-      select(.auto)
+      changeMode(.auto)
       note = other ? "Another controller opened." : "Missing reading · " + (readings.missingKey ?? "Fan RPM")
     }
     let verifiedMax = mode == .smart && authorized && manual && rpm == 7826
@@ -291,7 +326,7 @@ enum Mode: String, CaseIterable {
         if event == 84 || (event == 65 && standby) {
           startMode(.auto)
         } else {
-          select(.auto)
+          changeMode(.auto)
         }
         switch event {
         case 83: note = "Sleep or heartbeat gap · Staying in Auto"
@@ -307,6 +342,13 @@ enum Mode: String, CaseIterable {
     }
     ready = safe && (mode != .auto || auto) && (!busy || (authorized && client >= 0))
     canArm = mode == .auto && auto && available && !other && (!busy || authorized)
+    // Only reconnect to an already approved service. Start with Auto and
+    // fresh samples, never a saved RPM or a pre-sleep countdown.
+    if resumePending && smartSwitching && canArm && serviceEnabled && now >= resumeAfter && FanService.enabled {
+      resumePending = false
+      changeMode(.smart)
+      if standby && !safe { recovery.pause(at: now) }
+    }
     if cooling {
       // Clearing the safety hold only re-arms the temperature thresholds.
       switchTimer = SmartSwitch()
@@ -322,6 +364,8 @@ enum Mode: String, CaseIterable {
       status = "Quit Macs Fan Control"
     } else if mode == .auto && !auto {
       status = busy ? "Checking recovery…" : "Check fan control"
+    } else if countdown != nil {
+      status = menuTitle
     } else if cooling {
       status = "Safety hold"
     } else if holdMax {

@@ -47,6 +47,7 @@ struct SmartCurve {
 struct SmartRecovery {
   private var lastResume: Double?
   private var coolSince: Double?
+  var counting: Bool { coolSince != nil }
   private var previousSample: Double?
   private var duration = 15
   private(set) var remaining: Int?

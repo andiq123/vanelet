@@ -77,3 +77,9 @@ publish:
 	Tools/publish.sh
 bump:
 	Tools/bump.sh "$(or $(PART),patch)"
+
+.PHONY: session-test
+test: session-test
+session-test: | build
+	swiftc Sources/App/{Fans,SmartCurve,Sensors}.swift Tests/SmartSessionTests.swift -o build/session-tests
+	./build/session-tests

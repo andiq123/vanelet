@@ -24,7 +24,13 @@ import SwiftUI
       }.store(in: &subscriptions)
     for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification] {
       NSWorkspace.shared.notificationCenter.publisher(for: name).receive(on: RunLoop.main)
-        .sink { [weak self] _ in self?.fans.systemSleep() }.store(in: &subscriptions)
+        .sink { [weak self] notification in
+          if notification.name == NSWorkspace.willSleepNotification {
+            self?.fans.systemSleep()
+          } else {
+            self?.fans.systemWake()
+          }
+        }.store(in: &subscriptions)
     }
     updatePolicy()
     monitors.refresh(fans)
@@ -123,7 +129,8 @@ struct BackgroundSettings: View {
           Divider()
           setting("Smart switching", Binding(get: { fans.smartCycle }, set: fans.setSwitching))
             .disabled(!fans.smartCycle && !fans.canArm && !(fans.ready && fans.mode == .smart))
-            .help("Turn on to watch Peak and switch automatically.")
+            .help("Resume Smart switching on launch and wake. Choose Auto to stop.")
+          Text("Resumes on launch and wake").font(.caption).foregroundStyle(.secondary)
           ThresholdSlider(hot: true, thresholds: $fans.thresholds, delays: $fans.delays)
           ThresholdSlider(hot: false, thresholds: $fans.thresholds, delays: $fans.delays)
           HStack {

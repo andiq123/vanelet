@@ -115,7 +115,11 @@ struct Panel: View {
         }
         Text("Vanelet").font(.title2.bold())
         Spacer()
-        Label(fans.status, systemImage: fans.authorized ? "lock.open.fill" : "circle.fill")
+        Label(fans.status, systemImage: fans.countdown != nil ? "timer" :
+          (fans.authorized ? "lock.open.fill" : "circle.fill"))
+          .monospacedDigit()
+          .contentTransition(reduce ? .identity : .numericText(countsDown: true))
+          .animation(motion, value: fans.status)
           .font(.callout.weight(.medium)).foregroundStyle(
             fans.temperature >= 90 ? Color.orange : .teal)
         Button {
