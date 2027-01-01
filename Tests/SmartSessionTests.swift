@@ -4,7 +4,8 @@ import Foundation
 private var peak = 55.0
 private var output: Int32 = 0
 func smc_open() -> Bool { true }
-func read_key(_ key: String) -> Double {
+func read_key(_ name: UnsafePointer<CChar>?) -> Double {
+  let key = String(cString: name!)
   if key.hasSuffix("Md") { return output == 0 ? 0 : 1 }
   if key.first == "T" { return peak }
   if key.hasSuffix("Ac") || key.hasSuffix("Tg") {
@@ -25,6 +26,30 @@ enum FanService {
 
 @main struct SmartSessionTests {
   @MainActor static func main() async throws {
+    let snapshot = sample_telemetry { name in
+      switch String(cString: name!) {
+      case "F0Md", "F1Md": return 3
+      case "Ftst": return 0
+      case "F0Ac": return 2350.2
+      case "F1Tg": return .nan
+      case "Tg05": return 82.4
+      case "Tp01": return .nan
+      case "Tp05": return 40
+      case "Te0S": return 82.2
+      default: return 54
+      }
+    }
+    let readings = Readings(snapshot)
+    precondition(snapshot.automatic && !snapshot.manual)
+    precondition(snapshot.speeds.0 == 2351 && snapshot.targets.1 == -1)
+    precondition(readings.available && readings.cpu == 83 && readings.gpu == 83)
+    precondition(readings.key == "Tg05" && readings.leader == "GPU")
+    let missing = Readings(sample_telemetry { name in
+      String(cString: name!) == "TCMz" ? .nan : 66
+    })
+    precondition(!missing.available && missing.missingKey == "TCMz" && missing.key == "TCMb")
+    print("Rust sampling passed idle, missing, peak, rounding and fan mode checks.")
+
     let defaults = UserDefaults.standard
     for key in ["autoResumeSmart", "rememberSmart"] { defaults.removeObject(forKey: key) }
     var now = ProcessInfo.processInfo.systemUptime + 2

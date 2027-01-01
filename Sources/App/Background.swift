@@ -9,6 +9,8 @@ import ServiceManagement
   private var subscriptions = Set<AnyCancellable>()
   private var item: NSStatusItem?
   private let quickPanel = NSPopover()
+  private var lastMenuState = ""
+  private var nextPeakRefresh = 0.0
   @Published var background = UserDefaults.standard.bool(forKey: "runInBackground") {
     didSet {
       UserDefaults.standard.set(background, forKey: "runInBackground")
@@ -45,8 +47,12 @@ import ServiceManagement
 
   private func makeWindow() -> NSWindow {
     let host = NSHostingController(rootView: Panel(fans: fans, monitors: monitors, app: self))
-    host.sizingOptions = [.preferredContentSize, .minSize, .maxSize]
+    // Live values fit the same panel. Measure once instead of asking the
+    // window to recompute its preferred size on every animated frame.
+    let size = host.view.fittingSize
+    host.sizingOptions = []
     let window = NSWindow(contentViewController: host)
+    window.setContentSize(size)
     window.delegate = monitors
     window.title = "Vanelet"
     window.styleMask = [.titled, .closable, .miniaturizable]
@@ -79,6 +85,7 @@ import ServiceManagement
           if notification.name == NSWorkspace.willSleepNotification {
             self?.fans.systemSleep()
           } else {
+            reset_key_formats()
             self?.fans.systemWake()
           }
         }.store(in: &subscriptions)
@@ -111,6 +118,7 @@ import ServiceManagement
         quickPanel.behavior = .transient
         quickPanel.delegate = self
         item = status
+        nextPeakRefresh = 0
         updateStatus()
       }
       NSApp.setActivationPolicy(.accessory)
@@ -127,6 +135,12 @@ import ServiceManagement
 
   private func updateStatus() {
     guard let button = item?.button else { return }
+    // Update the small readout once a second, but show mode changes immediately.
+    let now = ProcessInfo.processInfo.systemUptime
+    let state = fans.menuTitle
+    guard state != lastMenuState || now >= nextPeakRefresh else { return }
+    lastMenuState = state
+    nextPeakRefresh = now + 1
     let title = " " + fans.statusBarTitle
     if button.title != title {
       button.title = title
@@ -160,7 +174,7 @@ import ServiceManagement
 
 struct BackgroundSettings: View {
   @ObservedObject var app: Delegate
-  @ObservedObject var fans: Fans
+  let fans: Fans
   @State private var showing = false
 
   var body: some View {
@@ -176,7 +190,7 @@ struct BackgroundSettings: View {
 
 struct SettingsContent: View {
   @ObservedObject var app: Delegate
-  @ObservedObject var fans: Fans
+  @Bindable var fans: Fans
 
   private func setting(_ label: String, _ value: Binding<Bool>) -> some View {
     Toggle(isOn: value) {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct CompactControls: View {
-  @ObservedObject var fans: Fans
+  let fans: Fans
   @Binding var sliding: Bool
   @Environment(\.accessibilityReduceMotion) private var reduce
   @Namespace private var indicator
@@ -45,7 +45,7 @@ struct CompactControls: View {
 
 struct QuickPanel: View {
   @ObservedObject var app: Delegate
-  @ObservedObject var fans: Fans
+  let fans: Fans
   @ObservedObject var monitors: Monitors
   let openWindow: () -> Void
   @State private var settings = false

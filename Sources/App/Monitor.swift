@@ -98,7 +98,7 @@ private final class StripHost: NSHostingView<MonitorStrip> {
 }
 
 struct MonitorStrip: View {
-  @ObservedObject var fans: Fans
+  let fans: Fans
   @ObservedObject var position: StripPosition
   let toggleWindow: () -> Void
   let unpin: () -> Void

@@ -13,7 +13,7 @@ enum Source: String, CaseIterable {
   }
 }
 
-struct Readings {
+struct Readings: Equatable {
   var cpu = -1
   var gpu = -1
   var peak = -1
@@ -23,37 +23,18 @@ struct Readings {
   var leader = "—"
   var key = "—"
 
-  static func sample(_ read: (String) -> Double) -> Self {
-    var result = Self()
-    var best = -Double.infinity
-    func group(_ name: String, _ keys: [String], idle: Bool = false) -> Int {
-      var high = -1
-      for key in keys {
-        let t = read(key)
-        if idle && (t == 40 || t < 10 || t.isNaN) { continue }
-        guard (10...150).contains(t) else {
-          result.available = false
-          result.missingKey = result.missingKey ?? key
-          continue
-        }
-        high = max(high, Int(ceil(t)))
-        if t > best || (t == best && key < result.key) {
-          best = t
-          result.leader = name
-          result.key = key
-          result.peak = Int(ceil(t))
-        }
-      }
-      return high
-    }
-    _ = group("Chip", ["TCMb", "TCMz"])
-    let efficiency = group("CPU E", ["Te05", "Te0S"])
-    // Idle clusters can report a fixed 40 or near-zero values.
-    let performance = group("CPU P", ["Tp01", "Tp05", "Tp09", "Tp0D", "Tp0b", "Tp0e"], idle: true)
-    result.cpu = max(efficiency, performance)
-    result.gpu = group("GPU", ["Tg05", "Tg0S", "Tg0L", "Tg0e", "Tg1U", "Tg1k"])
-    return result
+  init() {}
+
+  init(_ data: Telemetry) {
+    cpu = Int(data.cpu)
+    gpu = Int(data.gpu)
+    peak = Int(data.peak)
+    available = data.missing == nil
+    missingKey = data.missing.map { String(cString: $0) }
+    leader = String(cString: data.leader)
+    key = String(cString: data.key)
   }
+
   subscript(_ source: Source) -> Int {
     switch source {
     case .peak: peak
@@ -75,7 +56,7 @@ struct Readings {
 }
 
 struct SensorMenu: View {
-  @ObservedObject var fans: Fans
+  let fans: Fans
   var body: some View {
     Menu {
       ForEach(Source.allCases, id: \.self) { source in

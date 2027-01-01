@@ -59,7 +59,7 @@ struct History: View, Equatable {
 }
 
 struct SpeedSlider: View {
-  @ObservedObject var fans: Fans
+  let fans: Fans
   @Binding var dragging: Bool
   @Environment(\.accessibilityReduceMotion) var reduce
   var body: some View {
@@ -74,7 +74,7 @@ struct SpeedSlider: View {
     )
     .disabled(!fans.ready || fans.minimum >= 7826).tint(.teal)
     .accessibilityLabel("Set both fans in RPM")
-    .animation(dragging || reduce ? nil : .easeInOut(duration: 0.22), value: fans.rpm)
+    .animation(dragging || reduce ? nil : .easeInOut(duration: 0.22), value: fans.mode)
 
   }
 }
@@ -96,15 +96,177 @@ struct QuitButton: View {
   }
 }
 
-struct Panel: View {
-  @ObservedObject var fans: Fans
-  @ObservedObject var monitors: Monitors
-  @ObservedObject var app: Delegate
+private struct ThermalCard: View {
+  let fans: Fans
+  private var thermal: Color { fans.thermalColor }
+  var body: some View {
+    HStack(spacing: 16) {
+      VStack(alignment: .leading, spacing: 4) {
+        Label("Peak", systemImage: "thermometer.medium").foregroundStyle(.secondary).font(
+          .caption)
+        Text(fans.temperature > 0 ? "\(fans.temperature)°C" : "—")
+          .font(.system(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(thermal)
+          .monospacedDigit()
+        PeakLabel(readings: fans.readings)
+      }.frame(width: 91, alignment: .leading)
+      VStack(alignment: .leading, spacing: 3) {
+        ThermalValues(readings: fans.readings, selected: fans.source, select: fans.setSource)
+        History(values: fans.history).equatable()
+        HStack {
+          SensorMenu(fans: fans)
+          Spacer()
+          Text("30s")
+        }.font(.caption2).foregroundStyle(.secondary)
+      }
+    }.padding(12).background {
+      RoundedRectangle(cornerRadius: 14).fill(thermal.opacity(0.10))
+    }
+      .help("Peak across chip, CPU and GPU readings. At 90°C only verified maximum Smart cooling can continue.")
+  }
+}
+
+// Interpolate RPM on the compositor without laying out the panel every frame.
+private struct RPMBar: NSViewRepresentable {
+  let rpm: Int
+  @Environment(\.accessibilityReduceMotion) private var reduce
+
+  func makeNSView(context: Context) -> NSView {
+    let view = NSView()
+    view.wantsLayer = true
+    let fill = CALayer()
+    fill.anchorPoint = .zero
+    fill.backgroundColor = NSColor.systemTeal.cgColor
+    fill.cornerRadius = 3.5
+    view.layer?.addSublayer(fill)
+    return view
+  }
+
+  func updateNSView(_ view: NSView, context: Context) {
+    guard let fill = view.layer?.sublayers?.first else { return }
+    let fraction = min(1, max(0, CGFloat(rpm) / 7826))
+    let size = CGSize(width: view.bounds.width * fraction, height: view.bounds.height)
+    CATransaction.begin()
+    CATransaction.setDisableActions(reduce || fill.bounds.isEmpty)
+    CATransaction.setAnimationDuration(0.22)
+    fill.bounds.size = size
+    CATransaction.commit()
+  }
+}
+
+private struct FanCards: View {
+  let fans: Fans
+  var body: some View {
+    HStack(spacing: 10) {
+      ForEach(0..<2, id: \.self) { i in
+        VStack(alignment: .leading, spacing: 7) {
+          HStack {
+            Rotor(rpm: fans.speeds[i]).frame(width: 24, height: 24).accessibilityHidden(true)
+            Text("Fan \(i+1)").font(.headline)
+            Spacer()
+          }
+          let rpm = fans.speeds[i]
+          let unit = Text("RPM").font(.caption).foregroundStyle(.secondary)
+          Text("\(rpm >= 0 ? String(rpm) : "—") \(unit)")
+            .font(.system(size: 26, weight: .semibold, design: .rounded)).monospacedDigit()
+          RPMBar(rpm: rpm).frame(height: 7)
+            .background(.primary.opacity(0.12), in: Capsule())
+            .accessibilityHidden(true)
+          Text(fans.targets[i] >= 0 ? "Target  \(fans.targets[i]) RPM" : "Target unavailable")
+            .monospacedDigit().font(.caption).foregroundStyle(.secondary)
+        }.padding(12).background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+      }
+    }
+  }
+}
+
+private struct ModeButtons: View {
+  let fans: Fans
+  @Environment(\.accessibilityReduceMotion) private var reduce
+  private var motion: Animation? { reduce ? nil : .easeInOut(duration: 0.22) }
   @Namespace private var selection
   @State private var hovered: Mode?
-  @State private var dragging = false
+  var body: some View {
+    HStack(spacing: 5) {
+      ForEach(Mode.allCases, id: \.self) { option in
+        let selected = fans.selectedMode == option
+        Button {
+          withAnimation(motion) { fans.select(option) }
+        } label: {
+          VStack(spacing: 3) {
+            Image(systemName: option.symbol).font(.system(size: 17, weight: .medium))
+            Text(option.rawValue).font(.callout.weight(.medium))
+            Text(option.subtitle).font(.caption).foregroundStyle(
+              selected ? .white.opacity(0.94) : .secondary)
+          }.frame(maxWidth: .infinity, minHeight: 66)
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .background {
+              RoundedRectangle(cornerRadius: 11).fill(
+                Color.secondary.opacity(hovered == option ? 0.2 : 0.1))
+              if selected {
+                RoundedRectangle(cornerRadius: 11)
+                  .fill(Color(red: 0.01, green: 0.46, blue: 0.49).gradient)
+                  .matchedGeometryEffect(id: "selection", in: selection)
+              }
+            }
+            .onHover { inside in
+              withAnimation(motion) { hovered = inside ? option : nil }
+            }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!fans.canSelect(option))
+          .accessibilityLabel("\(option.rawValue), \(option.subtitle)")
+          .accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }.animation(motion, value: fans.selectedMode)
+  }
+}
+
+private struct SpeedControls: View {
+  let fans: Fans
   @Environment(\.accessibilityReduceMotion) private var reduce
-  private var thermal: Color { fans.thermalColor }
+  private var motion: Animation? { reduce ? nil : .easeInOut(duration: 0.22) }
+  @State private var dragging = false
+  var body: some View {
+    HStack {
+      Text("Both fans").font(.callout)
+      SpeedSlider(fans: fans, dragging: $dragging)
+      Text(fans.mode == .auto ? "Auto" : "\(Int(fans.rpm)) RPM").monospacedDigit().font(
+        .callout.weight(.medium)
+      ).frame(width: 82, alignment: .trailing)
+    }
+    HStack {
+      Text(fans.hint).font(.caption).foregroundStyle(.secondary).fixedSize(
+        horizontal: false, vertical: true)
+      Spacer()
+      if fans.cooling {
+        Button("Turn off Smart") { fans.setSwitching(false) }
+      } else if fans.selectedMode == .smart {
+        Toggle("Auto ↔ Smart", isOn: Binding(get: { fans.smartSwitching }, set: fans.setSwitching))
+          .toggleStyle(.switch).controlSize(.small).tint(.teal)
+          .help("Switch to Smart when hot and macOS Auto when cool.")
+      } else if !fans.busy && !fans.serviceEnabled {
+        Button {
+          fans.authorize()
+        } label: {
+          Label("Enable", systemImage: "lock.open")
+        }
+      } else {
+        Button {
+          fans.select(.boost, test: true)
+        } label: {
+          Label("6s test", systemImage: "timer")
+        }
+        .disabled(!fans.ready || fans.mode != .auto || fans.minimum > 7226)
+        .help("Increase both fans 600 RPM above the faster starting speed for six seconds.")
+      }
+    }.frame(minHeight: 32).animation(motion, value: fans.selectedMode)
+  }
+}
+
+struct Panel: View {
+  let fans: Fans
+  @ObservedObject var monitors: Monitors
+  @ObservedObject var app: Delegate
+  @Environment(\.accessibilityReduceMotion) private var reduce
   private var motion: Animation? { reduce ? nil : .easeInOut(duration: 0.22) }
   var body: some View {
     VStack(spacing: 14) {
@@ -137,113 +299,10 @@ struct Panel: View {
         BackgroundSettings(app: app, fans: fans)
         QuitButton(quit: fans.quit)
       }
-      HStack(spacing: 16) {
-        VStack(alignment: .leading, spacing: 4) {
-          Label("Peak", systemImage: "thermometer.medium").foregroundStyle(.secondary).font(
-            .caption)
-          Text(fans.temperature > 0 ? "\(fans.temperature)°C" : "—")
-            .font(.system(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(thermal)
-            .monospacedDigit()
-          PeakLabel(readings: fans.readings)
-        }.frame(width: 91, alignment: .leading)
-        VStack(alignment: .leading, spacing: 3) {
-          ThermalValues(readings: fans.readings, selected: fans.source, select: fans.setSource)
-          History(values: fans.history).equatable()
-          HStack {
-            SensorMenu(fans: fans)
-            Spacer()
-            Text("30s")
-          }.font(.caption2).foregroundStyle(.secondary)
-        }
-      }.padding(12).background {
-        RoundedRectangle(cornerRadius: 14).fill(thermal.opacity(0.10))
-          .animation(motion, value: thermal)
-      }
-        .help("Peak across chip, CPU and GPU readings. At 90°C only verified maximum Smart cooling can continue.")
-      HStack(spacing: 10) {
-        ForEach(0..<2, id: \.self) { i in
-          VStack(alignment: .leading, spacing: 7) {
-            HStack {
-              Rotor(rpm: fans.speeds[i]).frame(width: 24, height: 24).accessibilityHidden(true)
-              Text("Fan \(i+1)").font(.headline)
-              Spacer()
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-              Text(fans.speeds[i] >= 0 ? "\(fans.speeds[i])" : "—")
-                .font(.system(size: 26, weight: .semibold, design: .rounded)).monospacedDigit()
-              Text("RPM").font(.caption).foregroundStyle(.secondary)
-            }
-            ProgressView(value: Double(max(0, min(7826, fans.speeds[i]))), total: 7826)
-              .tint(.teal).animation(motion, value: fans.speeds[i] / 100)
-            Text(fans.targets[i] >= 0 ? "Target  \(fans.targets[i]) RPM" : "Target unavailable")
-              .monospacedDigit().font(.caption).foregroundStyle(.secondary)
-          }.padding(12).background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
-        }
-      }
-      HStack(spacing: 5) {
-        ForEach(Mode.allCases, id: \.self) { option in
-          let selected = fans.selectedMode == option
-          Button {
-            withAnimation(motion) { fans.select(option) }
-          } label: {
-            VStack(spacing: 3) {
-              Image(systemName: option.symbol).font(.system(size: 17, weight: .medium))
-              Text(option.rawValue).font(.callout.weight(.medium))
-              Text(option.subtitle).font(.caption).foregroundStyle(
-                selected ? .white.opacity(0.94) : .secondary)
-            }.frame(maxWidth: .infinity, minHeight: 66)
-              .foregroundStyle(selected ? Color.white : Color.primary)
-              .background {
-                RoundedRectangle(cornerRadius: 11).fill(
-                  Color.secondary.opacity(hovered == option ? 0.2 : 0.1))
-                if selected {
-                  RoundedRectangle(cornerRadius: 11)
-                    .fill(Color(red: 0.01, green: 0.46, blue: 0.49).gradient)
-                    .matchedGeometryEffect(id: "selection", in: selection)
-                }
-              }
-              .onHover { inside in
-                withAnimation(motion) { hovered = inside ? option : nil }
-              }
-              .contentShape(Rectangle())
-          }.buttonStyle(.plain).disabled(!fans.canSelect(option))
-            .accessibilityLabel("\(option.rawValue), \(option.subtitle)")
-            .accessibilityAddTraits(selected ? .isSelected : [])
-        }
-      }.animation(motion, value: fans.selectedMode)
-      HStack {
-        Text("Both fans").font(.callout)
-        SpeedSlider(fans: fans, dragging: $dragging)
-        Text(fans.mode == .auto ? "Auto" : "\(Int(fans.rpm)) RPM").monospacedDigit().font(
-          .callout.weight(.medium)
-        ).frame(width: 82, alignment: .trailing)
-      }
-      HStack {
-        Text(fans.hint).font(.caption).foregroundStyle(.secondary).fixedSize(
-          horizontal: false, vertical: true)
-        Spacer()
-        if fans.cooling {
-          Button("Turn off Smart") { fans.setSwitching(false) }
-        } else if fans.selectedMode == .smart {
-          Toggle("Auto ↔ Smart", isOn: Binding(get: { fans.smartSwitching }, set: fans.setSwitching))
-            .toggleStyle(.switch).controlSize(.small).tint(.teal)
-            .help("Switch to Smart when hot and macOS Auto when cool.")
-        } else if !fans.busy && !fans.serviceEnabled {
-          Button {
-            fans.authorize()
-          } label: {
-            Label("Enable", systemImage: "lock.open")
-          }
-        } else {
-          Button {
-            fans.select(.boost, test: true)
-          } label: {
-            Label("6s test", systemImage: "timer")
-          }
-          .disabled(!fans.ready || fans.mode != .auto || fans.minimum > 7226)
-          .help("Increase both fans 600 RPM above the faster starting speed for six seconds.")
-        }
-      }.frame(minHeight: 32).animation(motion, value: fans.selectedMode)
+      ThermalCard(fans: fans)
+      FanCards(fans: fans)
+      ModeButtons(fans: fans)
+      SpeedControls(fans: fans)
     }.padding(18).frame(width: 420)
       .onReceive(
         NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)

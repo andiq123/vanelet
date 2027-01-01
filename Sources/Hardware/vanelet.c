@@ -31,14 +31,46 @@ static bool query(Packet input, Packet *output) {
     return result == KERN_SUCCESS && size == sizeof(*output) && !output->result;
 }
 
+#if defined(BRIDGE) && !defined(CONTROLLER)
+// The main-thread UI reads a fixed set of keys. Cache only the wire format,
+// never sensor values. The privileged controller always queries independently.
+static struct { uint32_t key, size, type; } formats[32];
+
+void reset_key_formats(void) {
+    memset(formats, 0, sizeof(formats));
+}
+#endif
+
 double read_key(const char *name) {
     Packet request = {.command = 9}, reply = {0};
     for (int i = 0; i < 4; i++) request.key = request.key * 256 + name[i];
+#if defined(BRIDGE) && !defined(CONTROLLER)
+    size_t i = 0;
+    const size_t count = sizeof(formats) / sizeof(formats[0]);
+    while (i < count && formats[i].key && formats[i].key != request.key) i++;
+    if (i < count && formats[i].key) {
+        reply.type = formats[i].type;
+        reply.size = formats[i].size;
+    } else {
+        if (!query(request, &reply)) return NAN;
+        if (i < count) {
+            formats[i].key = request.key;
+            formats[i].size = reply.size;
+            formats[i].type = reply.type;
+        }
+    }
+#else
     if (!query(request, &reply)) return NAN;
+#endif
     uint32_t type = reply.type;
     request.size = reply.size;
     request.command = 5;
-    if (request.size > sizeof(reply.bytes) || !query(request, &reply)) return NAN;
+    if (request.size > sizeof(reply.bytes) || !query(request, &reply)) {
+#if defined(BRIDGE) && !defined(CONTROLLER)
+        reset_key_formats();
+#endif
+        return NAN;
+    }
     if (type == 'flt ' && request.size == 4) {
         float value;
         memcpy(&value, reply.bytes, sizeof(value));

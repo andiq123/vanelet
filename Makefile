@@ -26,11 +26,13 @@ build/control.o: Sources/Hardware/vanelet.c Makefile | build
 	$(CC) $(CFLAGS) -DBRIDGE -DCONTROLLER -c $< -o $@
 build/read.o: Sources/Hardware/vanelet.c Makefile | build
 	$(CC) $(CFLAGS) -DBRIDGE -c $< -o $@
-build/ui.o: Sources/App/ui.c Sources/App/bridge.h Makefile | build
+build/telemetry.o: Sources/Hardware/telemetry.rs Sources/Hardware/temperature_keys.rs Sources/Hardware/telemetry.h Makefile | build
+	rustc --edition 2021 --crate-type lib --emit=obj -C opt-level=3 -C panic=abort -C codegen-units=1 $< -o $@
+build/ui.o: Sources/App/ui.c Sources/App/bridge.h Sources/Hardware/telemetry.h Makefile | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/service.o: $(CONTROLLER)/service.c Makefile | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/worker: $(CONTROLLER)/controller.rs $(CONTROLLER)/hardware.rs build/control.o
+build/worker: $(CONTROLLER)/controller.rs $(CONTROLLER)/hardware.rs Sources/Hardware/temperature_keys.rs build/control.o
 	@test -n "$(IDENTITY)" || (echo "Set IDENTITY to an Apple signing certificate"; exit 1)
 	$(RUST) --cfg worker $(RELEASE) $< -o $@
 	$(SIGN) --identifier $(DAEMON).worker $@
@@ -42,11 +44,11 @@ $(CONTENTS)/Resources/Vanelet.icns: Tools/Icon.swift Makefile
 	mkdir -p $(CONTENTS)/Resources build/Vanelet.iconset
 	swift Tools/Icon.swift build/Vanelet.iconset
 	iconutil -c icns build/Vanelet.iconset -o $@
-$(BIN)/$(NAME): $(SWIFT) build/ui.o build/read.o $(BIN)/controller Resources/Info.plist Resources/$(DAEMON).plist $(CONTENTS)/Resources/Vanelet.icns
+$(BIN)/$(NAME): $(SWIFT) build/ui.o build/read.o build/telemetry.o $(BIN)/controller Resources/Info.plist Resources/$(DAEMON).plist $(CONTENTS)/Resources/Vanelet.icns
 	mkdir -p $(CONTENTS)/Library/LaunchDaemons
 	cp Resources/$(DAEMON).plist $(CONTENTS)/Library/LaunchDaemons/
 	cp Resources/Info.plist $(CONTENTS)
-	swiftc -O -whole-module-optimization -parse-as-library -import-objc-header Sources/App/bridge.h $(SWIFT) build/ui.o build/read.o $(LIBS) -o $@
+	swiftc -O -whole-module-optimization -parse-as-library -import-objc-header Sources/App/bridge.h $(SWIFT) build/ui.o build/read.o build/telemetry.o $(LIBS) -o $@
 	strip -x $@
 	$(SIGN) $(APP)
 verify: app
@@ -80,6 +82,6 @@ bump:
 
 .PHONY: session-test
 test: session-test
-session-test: | build
-	swiftc Sources/App/{Fans,SmartCurve,Sensors}.swift Tests/SmartSessionTests.swift -o build/session-tests
+session-test: build/telemetry.o
+	swiftc -import-objc-header Sources/Hardware/telemetry.h Sources/App/{Fans,SmartCurve,Sensors}.swift Tests/SmartSessionTests.swift build/telemetry.o -o build/session-tests
 	./build/session-tests

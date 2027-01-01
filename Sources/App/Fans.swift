@@ -1,4 +1,4 @@
-import Combine
+import Observation
 import ServiceManagement
 import SwiftUI
 
@@ -25,45 +25,45 @@ enum Mode: String, CaseIterable {
   }
 }
 
-@MainActor final class Fans: ObservableObject {
-  @Published var speeds = [0, 0]
-  @Published var targets = [0, 0]
-  @Published var readings = Readings()
+@MainActor @Observable final class Fans {
+  var speeds = [0, 0]
+  var targets = [0, 0]
+  var readings = Readings()
   var temperature: Int { readings.peak }
-  @Published private(set) var source =
+  private(set) var source =
     Source(rawValue: UserDefaults.standard.string(forKey: "smartSource") ?? "") ?? .peak
   func setSource(_ newSource: Source) {
     source = newSource
     UserDefaults.standard.set(source.rawValue, forKey: "smartSource")
   }
-  @Published var history: [Int] = []
-  @Published var rpm = 3500.0
-  @Published var status = "Connecting…"
-  @Published var note = ""
-  @Published var mode = Mode.auto
-  @Published var busy = false
-  @Published var ready = false
-  @Published var testing = false
-  @Published var minimum = 2317
-  @Published var authorized = false
-  @Published private(set) var systemActive = false
-  @Published var serviceEnabled = FanService.enabled
-  private var client: Int32 = -1
-  private var deadline: Double?
-  private var connectionID = UUID()
+  var history: [Int] = []
+  var rpm = 3500.0
+  var status = "Connecting…"
+  var note = ""
+  var mode = Mode.auto
+  var busy = false
+  var ready = false
+  var testing = false
+  var minimum = 2317
+  var authorized = false
+  private(set) var systemActive = false
+  var serviceEnabled = FanService.enabled
+  @ObservationIgnored private var client: Int32 = -1
+  @ObservationIgnored private var deadline: Double?
+  @ObservationIgnored private var connectionID = UUID()
   private let connected = smc_open()
-  private var activity: NSObjectProtocol?
-  private var sample = 0
-  private var sleeping = false
-  private var resumeAfter = ProcessInfo.processInfo.systemUptime + 1
+  @ObservationIgnored private var activity: NSObjectProtocol?
+  @ObservationIgnored private var sample = 0
+  @ObservationIgnored private var sleeping = false
+  @ObservationIgnored private var resumeAfter = ProcessInfo.processInfo.systemUptime + 1
   // The saved switch is independent of temporary modes and safety stops.
-  @Published private(set) var smartSwitching = UserDefaults.standard.bool(forKey: "rememberSmart") {
+  private(set) var smartSwitching = UserDefaults.standard.bool(forKey: "rememberSmart") {
     didSet { UserDefaults.standard.set(smartSwitching, forKey: "rememberSmart") }
   }
   private var resumePending = true
   var switchingPaused: Bool { smartSwitching && !smartCycle && !resumePending }
 
-  @Published var thresholds: SwitchTemperatures = {
+  var thresholds: SwitchTemperatures = {
     let saved = UserDefaults.standard.dictionary(forKey: "switchTemperatures") as? [String: Int]
     guard let hot = saved?["hot"], let cool = saved?["cool"] else { return SwitchTemperatures() }
     return SwitchTemperatures(hot: hot, cool: cool)
@@ -75,7 +75,7 @@ enum Mode: String, CaseIterable {
                                 forKey: "switchTemperatures")
     }
   }
-  @Published var delays = SwitchDelays(
+  var delays = SwitchDelays(
     hot: UserDefaults.standard.integer(forKey: "smartDelay"),
     cool: UserDefaults.standard.integer(forKey: "autoDelay")
   ) {
@@ -98,11 +98,11 @@ enum Mode: String, CaseIterable {
     }
   }
 
-  private var missingSince: Double?
-  @Published private(set) var canArm = false
+  @ObservationIgnored private var missingSince: Double?
+  private(set) var canArm = false
   private var recovery = SmartRecovery()
   private var switchTimer = SmartSwitch()
-  @Published private(set) var standby = false
+  private(set) var standby = false
   var selectedMode: Mode { standby ? .smart : mode }
   var cooling: Bool { recovery.remaining != nil }
   var smartCycle: Bool { selectedMode == .smart && smartSwitching }
@@ -133,7 +133,7 @@ enum Mode: String, CaseIterable {
     if let key = readings.missingKey { return "Missing sensor · \(key)" }
     return "Safety hold · ≤78°C · \(recovery.remaining ?? 0)s"
   }
-  private var curve = SmartCurve(temperature: 55)
+  @ObservationIgnored private var curve = SmartCurve(temperature: 55)
 
   func canSelect(_ choice: Mode) -> Bool {
     choice == .auto || ready || (choice == .smart && canArm)
@@ -228,13 +228,10 @@ enum Mode: String, CaseIterable {
       status = "SMC unavailable"
       return
     }
-    func value(_ key: String) -> Int {
-      let v = read_key(key)
-      return (0...10000).contains(v) ? Int(ceil(v)) : -1
-    }
-    speeds = [value("F0Ac"), value("F1Ac")]
-    targets = [value("F0Tg"), value("F1Tg")]
-    readings = Readings.sample { read_key($0) }
+    let data = sample_telemetry(read_key)
+    speeds = [Int(data.speeds.0), Int(data.speeds.1)]
+    targets = [Int(data.targets.0), Int(data.targets.1)]
+    readings = Readings(data)
     sample += 1
     if sample % 8 == 0 && !busy {
       let enabled = FanService.enabled
@@ -244,19 +241,16 @@ enum Mode: String, CaseIterable {
       }
     }
     if sample % 2 == 0 {
-      var points = history
-      if points.count == 60 { points.removeFirst() }
-      points.append(temperature)
-      history = points
+      if history.count == 60 { history.removeFirst() }
+      history.append(temperature)
     }
-    let modes = [read_key("F0Md"), read_key("F1Md")]
-    let auto = read_key("Ftst") == 0 && modes.allSatisfy { $0 == 0 || $0 == 3 }
+    let auto = data.automatic
+    let manual = data.manual
     systemActive = auto
-    let manual = modes.allSatisfy { $0 == 1 }
     let other = !NSRunningApplication.runningApplications(
       withBundleIdentifier: "com.crystalidea.macsfancontrol"
     ).isEmpty
-    let available = (speeds + targets).allSatisfy { $0 >= 0 } && readings.available
+    let available = readings.available && speeds.allSatisfy { $0 >= 0 } && targets.allSatisfy { $0 >= 0 }
     let pressure = ProcessInfo.processInfo.thermalState.rawValue
     let safe = available && readings.valid && pressure < 2 && !other
     // A missing sample stops writes immediately. Keep the intent through a
@@ -274,7 +268,8 @@ enum Mode: String, CaseIterable {
     let verifiedMax = mode == .smart && authorized && manual && rpm == 7826
       && targets.allSatisfy { $0 == 7826 } && speeds.allSatisfy { (7044...8200).contains($0) }
     let holdMax = verifiedMax && available && pressure < 2 && !other && temperature >= 90
-    if mode == .auto && auto { minimum = min(7826, max(2317, (speeds + targets).max() ?? 0)) }
+    let floor = min(7826, max(2317, speeds[0], speeds[1], targets[0], targets[1]))
+    if mode == .auto && auto { minimum = floor }
     if busy && !authorized && deadline.map({ now >= $0 }) == true {
       closeSession()
       note = "Controller connection timed out."
@@ -293,7 +288,7 @@ enum Mode: String, CaseIterable {
       if holdMax {
         curve = SmartCurve(temperature: Double(temperature))
       } else if auto {
-        minimum = min(7826, max(minimum, (speeds + targets).max() ?? 0))
+        minimum = max(minimum, floor)
         rpm = SmartCurve.initial(peak: temperature, minimum: minimum)
         curve = SmartCurve(temperature: readings.input(source))
       } else if manual && authorized && sample % 2 == 0 {

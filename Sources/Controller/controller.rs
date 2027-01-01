@@ -5,6 +5,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 mod hardware;
+#[path = "../Hardware/temperature_keys.rs"]
+mod temperature_keys;
 use hardware::*;
 const TARGET: [Key; 2] = [b"F0Tg\0", b"F1Tg\0"];
 const ACTUAL: [Key; 2] = [b"F0Ac\0", b"F1Ac\0"];
@@ -19,10 +21,7 @@ fn cool(h: &impl Hardware) -> Result<()> {
         return Err("Sleep requested.");
     }
     let mut hot = false;
-    for key in [
-        b"TCMz\0", b"TCMb\0", b"Tg05\0", b"Tg0S\0", b"Tg0L\0", b"Tg0e\0", b"Tg1U\0", b"Tg1k\0",
-        b"Te05\0", b"Te0S\0", b"Tp01\0", b"Tp05\0", b"Tp09\0", b"Tp0D\0", b"Tp0b\0", b"Tp0e\0",
-    ] {
+    for key in temperature_keys::TEMPERATURES {
         let t = h.read(key);
         if key.starts_with(b"Tp") && (t < 10. || t.is_nan()) {
             continue;

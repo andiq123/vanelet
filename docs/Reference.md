@@ -4,7 +4,8 @@
 
 Build with Xcode, Rust 1.89 or later and an Apple Development identity.
 The native interface is in Sources/App, the Rust worker and supervisor in
-Sources/Controller and the IOKit bridge in Sources/Hardware.
+Sources/Controller and the read-only Rust sampler and IOKit bridge in Sources/Hardware.
+The app samples every 250 ms. Only the UI caches key formats, clearing them after wake or a failed read. Both processes read live values independently. Menu bar temperatures refresh once per second and mode changes appear on the next sample.
 
 ```sh
 make test release
