@@ -117,6 +117,7 @@ struct ThermalValues: View {
   let selected: Source
   let select: (Source) -> Void
   var compact = false
+  var spread = false
   @State private var hovered: Source?
   @Environment(\.accessibilityReduceMotion) private var reduce
   @Namespace private var highlight
@@ -143,8 +144,6 @@ struct ThermalValues: View {
             Text(value < 0 ? "—" : "\(value)°")
               .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
               .foregroundStyle(active || value >= 80 ? tint : .primary)
-              .contentTransition(.numericText(value: Double(value)))
-              .animation(reduce ? nil : .easeOut(duration: 0.16), value: value)
             Text(label)
               .font(.system(size: compact ? 8.5 : 10, weight: .medium))
               .foregroundStyle(active ? tint : .secondary)
@@ -152,7 +151,7 @@ struct ThermalValues: View {
               .animation(reduce ? nil : .easeInOut(duration: 0.16), value: label)
           }
           .lineLimit(1).minimumScaleFactor(0.85)
-          .frame(width: compact ? (source == .peak ? 63 : 37) : 68, height: compact ? 28 : 21)
+          .frame(width: compact ? (source == .peak ? 63 : 37) : (spread ? 86 : 68), height: compact || spread ? 28 : 21)
           .background {
             if hovered == source && !active {
               RoundedRectangle(cornerRadius: 8).fill(.primary.opacity(0.09))

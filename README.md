@@ -17,7 +17,7 @@ See what’s heating up your Mac and adjust both fans from a floating monitor. B
 
 **Auto** gives control to macOS. **Boost** adds 1,200 RPM. **Manual** sets one speed for both fans.
 
-Enable **Settings → Open at login** for a quiet menu bar start with your saved Smart switching preference. **Run in background** keeps Vanelet active when you close the window. Use the menu bar fan to reopen Vanelet, show the floating monitor or quit. Drag the monitor to move it and hover for controls.
+Enable **Settings → Open at login** for a quiet menu bar start with your saved Smart switching preference. **Run in background** keeps Vanelet active when you close the window. The menu bar shows Peak and the current mode. Click it to choose a sensor, switch modes, adjust both fans or open settings. Drag the monitor to move it and hover for controls.
 
 Turn on **Settings → Smart switching** to start watching Peak. Adjust each temperature and delay, or choose **Reset** to restore these defaults.
 

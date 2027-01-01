@@ -127,12 +127,17 @@ enum Mode: String, CaseIterable {
   }
   var menuTitle: String {
     if let countdown { return "→ \(countdown.target) \(countdown.seconds)s" }
-    if cooling { return "Protection" }
+    if cooling { return "Hold" }
     if mode == .smart && temperature >= 90 { return "Max" }
-    if standby && systemActive { return "Auto ↻" }
+    if standby && systemActive { return authorized ? "Smart · Auto" : "Starting…" }
+    if mode == .auto && systemActive && temperature >= 90 { return "Auto !" }
     if mode == .auto { return systemActive ? "Auto" : "Check" }
     if systemActive || !authorized { return "Starting…" }
     return smartCycle ? "Smart ↻" : mode.rawValue
+  }
+  var statusBarTitle: String {
+    let peak = readings.available && temperature > 0 ? "\(temperature)°" : "—°"
+    return "\(peak) \(menuTitle)"
   }
   var recoveryLabel: String {
     if let key = readings.missingKey { return "Missing sensor · \(key)" }
@@ -140,13 +145,11 @@ enum Mode: String, CaseIterable {
   }
   private var curve = SmartCurve(temperature: 55)
 
-  private var systemControlled: Bool {
-    read_key("Ftst") == 0
-      && ["F0Md", "F1Md"].allSatisfy { (key: String) in
-        let mode = read_key(key)
-        return mode == 0 || mode == 3
-      }
+  func canSelect(_ choice: Mode) -> Bool {
+    choice == .auto || ready || (choice == .smart && smartSwitching && canArm)
   }
+  var canToggleSwitching: Bool { smartCycle || canArm || (ready && mode == .smart) }
+
   var thermalColor: Color { temperature >= 90 ? .red : temperature >= 80 ? .orange : .teal }
   var hint: String {
     if cooling { return recoveryLabel }
@@ -174,7 +177,7 @@ enum Mode: String, CaseIterable {
   }
 
   func select(_ newMode: Mode, test: Bool = false) {
-    guard newMode == .auto || ready || (newMode == .smart && smartSwitching && canArm) else { return }
+    guard canSelect(newMode) else { return }
     if newMode == .smart && standby { return }
     rememberSmart(newMode == .smart && smartSwitching)
     changeMode(newMode, test: test)
@@ -250,11 +253,12 @@ enum Mode: String, CaseIterable {
       }
     }
     if sample % 2 == 0 {
-      history = Array((history + [temperature]).suffix(60))
+      history = Array(history.suffix(59)) + [temperature]
     }
-    let auto = systemControlled
+    let modes = [read_key("F0Md"), read_key("F1Md")]
+    let auto = read_key("Ftst") == 0 && modes.allSatisfy { $0 == 0 || $0 == 3 }
     systemActive = auto
-    let manual = ["F0Md", "F1Md"].allSatisfy { value($0) == 1 }
+    let manual = modes.allSatisfy { $0 == 1 }
     let other = !NSRunningApplication.runningApplications(
       withBundleIdentifier: "com.crystalidea.macsfancontrol"
     ).isEmpty

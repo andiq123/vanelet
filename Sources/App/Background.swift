@@ -3,11 +3,12 @@ import SwiftUI
 import ServiceManagement
 
 // The controller heartbeat and power observers must outlive the window.
-@MainActor final class Delegate: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDelegate {
+@MainActor final class Delegate: NSObject, NSApplicationDelegate, ObservableObject, NSPopoverDelegate {
   let fans = Fans()
   let monitors = Monitors()
   private var subscriptions = Set<AnyCancellable>()
   private var item: NSStatusItem?
+  private let quickPanel = NSPopover()
   @Published var background = UserDefaults.standard.bool(forKey: "runInBackground") {
     didSet {
       UserDefaults.standard.set(background, forKey: "runInBackground")
@@ -46,6 +47,7 @@ import ServiceManagement
     let host = NSHostingController(rootView: Panel(fans: fans, monitors: monitors, app: self))
     host.sizingOptions = [.preferredContentSize, .minSize, .maxSize]
     let window = NSWindow(contentViewController: host)
+    window.delegate = monitors
     window.title = "Vanelet"
     window.styleMask = [.titled, .closable, .miniaturizable]
     window.isReleasedWhenClosed = false
@@ -103,14 +105,20 @@ import ServiceManagement
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         status.button?.image = NSImage(systemSymbolName: "fanblades", accessibilityDescription: "Vanelet")
         status.button?.imagePosition = .imageLeading
-        let menu = NSMenu()
-        menu.delegate = self
-        status.menu = menu
+        status.button?.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        status.button?.target = self
+        status.button?.action = #selector(togglePanel(_:))
+        quickPanel.behavior = .transient
+        quickPanel.delegate = self
         item = status
         updateStatus()
       }
       NSApp.setActivationPolicy(.accessory)
     } else {
+      if quickPanel.isShown {
+        quickPanel.close()
+        monitors.showControls()
+      }
       NSApp.setActivationPolicy(.regular)
       if let item { NSStatusBar.system.removeStatusItem(item) }
       item = nil
@@ -119,47 +127,57 @@ import ServiceManagement
 
   private func updateStatus() {
     guard let button = item?.button else { return }
-    let title = " " + fans.menuTitle
-    if button.title != title { button.title = title }
+    let title = " " + fans.statusBarTitle
+    if button.title != title {
+      button.title = title
+      button.setAccessibilityLabel("Vanelet · Peak " + fans.statusBarTitle)
+    }
     let detail = fans.cooling ? fans.recoveryLabel : fans.hint
-    let tip = "Vanelet · " + detail
+    let tip = "Vanelet · " + fans.status + "\n" + detail
     if button.toolTip != tip { button.toolTip = tip }
   }
 
-  func menuNeedsUpdate(_ menu: NSMenu) {
-    menu.removeAllItems()
-    func add(_ title: String, _ action: Selector?, key: String = "") {
-      let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
-      entry.target = self
+  @objc private func togglePanel(_ sender: NSStatusBarButton) {
+    if quickPanel.isShown {
+      quickPanel.performClose(nil)
+      return
     }
-    let peak = fans.temperature > 0 ? " · \(fans.temperature)°C" : ""
-    add(fans.status + peak, nil)
-    if fans.standby { add(fans.hint, nil) }
-    menu.addItem(.separator())
-    add("Open Vanelet", #selector(openApp))
-    add(monitors.pinned ? "Hide Monitors" : "Show Monitors", #selector(toggleMonitors))
-    if fans.smartCycle || fans.canArm || (fans.ready && fans.mode == .smart) {
-      add("Smart switching", #selector(toggleSwitching))
-      menu.items.last?.state = fans.smartCycle ? .on : .off
+    let view = QuickPanel(app: self, fans: fans, monitors: monitors) { [weak self] in
+      self?.quickPanel.close()
+      self?.monitors.showControls()
     }
-    if fans.selectedMode != .auto {
-      add(fans.standby ? "Stay in Auto" : "Return to macOS Auto", #selector(stop))
-    }
-    menu.addItem(.separator())
-    add("Quit Vanelet", #selector(quit), key: "q")
+    let host = NSHostingController(rootView: view)
+    host.sizingOptions = [.preferredContentSize]
+    quickPanel.contentViewController = host
+    quickPanel.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    quickPanel.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+    host.view.window?.makeKey()
   }
 
-  @objc private func openApp() { monitors.showControls() }
-  @objc private func toggleMonitors() { monitors.toggle() }
-  @objc private func toggleSwitching() { fans.setSwitching(!fans.smartCycle) }
-  @objc private func stop() { fans.select(.auto) }
-  @objc private func quit() { fans.quit() }
+  func popoverDidClose(_ notification: Notification) {
+    quickPanel.contentViewController = nil
+  }
 }
 
 struct BackgroundSettings: View {
   @ObservedObject var app: Delegate
   @ObservedObject var fans: Fans
   @State private var showing = false
+
+  var body: some View {
+    Button { showing.toggle() } label: { Image(systemName: "gearshape") }
+      .buttonStyle(.borderless)
+      .keyboardShortcut(",", modifiers: .command)
+      .accessibilityLabel("Settings").help("Settings")
+      .popover(isPresented: $showing) {
+        SettingsContent(app: app, fans: fans)
+      }
+  }
+}
+
+struct SettingsContent: View {
+  @ObservedObject var app: Delegate
+  @ObservedObject var fans: Fans
 
   private func setting(_ label: String, _ value: Binding<Bool>) -> some View {
     Toggle(isOn: value) {
@@ -168,48 +186,42 @@ struct BackgroundSettings: View {
   }
 
   var body: some View {
-    Button { showing.toggle() } label: { Image(systemName: "gearshape") }
-      .buttonStyle(.borderless)
-      .keyboardShortcut(",", modifiers: .command)
-      .accessibilityLabel("Settings").help("Settings")
-      .popover(isPresented: $showing) {
-        VStack(alignment: .leading, spacing: 10) {
-          setting("Open at login", Binding(
-            get: { app.loginStatus == .enabled }, set: app.setLogin))
-            .help("Start in the menu bar without opening windows. Resumes saved Smart switching.")
-          if app.loginStatus == .requiresApproval {
-            Button("Allow in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
-              .buttonStyle(.link)
-          } else if let error = app.loginError {
-            Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-          }
-          setting("Run in background", $app.background)
-          Text(app.loginStatus == .enabled ? "Login → menu bar only" : "Close → menu bar · No Dock icon")
-            .font(.caption).foregroundStyle(.secondary)
-          Divider()
-          setting("Smart switching", Binding(get: { fans.smartCycle }, set: fans.setSwitching))
-            .disabled(!fans.smartCycle && !fans.canArm && !(fans.ready && fans.mode == .smart))
-            .help("Resume Smart switching on launch and wake. Choose Auto to stop.")
-          Text("Resumes on launch and wake").font(.caption).foregroundStyle(.secondary)
-          ThresholdSlider(hot: true, thresholds: $fans.thresholds, delays: $fans.delays)
-          ThresholdSlider(hot: false, thresholds: $fans.thresholds, delays: $fans.delays)
-          HStack {
-            Text("90°C → verified Max or macOS").foregroundStyle(.secondary)
-            Spacer()
-            Button {
-              fans.thresholds = SwitchTemperatures()
-              fans.delays = SwitchDelays()
-            } label: {
-              Label("Reset", systemImage: "arrow.counterclockwise")
-            }
-            .buttonStyle(.borderless)
-            .disabled(fans.thresholds == SwitchTemperatures() && fans.delays == SwitchDelays())
-            .help("Reset Smart to 70°C for 2s and Auto to 60°C for 20s")
-            .accessibilityLabel("Reset temperatures and delays")
-          }.font(.caption)
-        }.fixedSize(horizontal: false, vertical: true).frame(width: 248).padding(16)
-          .onAppear { app.refreshLogin() }
+    VStack(alignment: .leading, spacing: 10) {
+      setting("Open at login", Binding(
+        get: { app.loginStatus == .enabled }, set: app.setLogin))
+        .help("Start in the menu bar without opening windows. Resumes saved Smart switching.")
+      if app.loginStatus == .requiresApproval {
+        Button("Allow in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+          .buttonStyle(.link)
+      } else if let error = app.loginError {
+        Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
       }
+      setting("Run in background", $app.background)
+      Text(app.loginStatus == .enabled ? "Login → menu bar only" : "Close → menu bar · No Dock icon")
+        .font(.caption).foregroundStyle(.secondary)
+      Divider()
+      setting("Smart switching", Binding(get: { fans.smartCycle }, set: fans.setSwitching))
+        .disabled(!fans.canToggleSwitching)
+        .help("Resume Smart switching on launch and wake. Choose Auto to stop.")
+      Text("Resumes on launch and wake").font(.caption).foregroundStyle(.secondary)
+      ThresholdSlider(hot: true, thresholds: $fans.thresholds, delays: $fans.delays)
+      ThresholdSlider(hot: false, thresholds: $fans.thresholds, delays: $fans.delays)
+      HStack {
+        Text("90°C → verified Max or macOS").foregroundStyle(.secondary)
+        Spacer()
+        Button {
+          fans.thresholds = SwitchTemperatures()
+          fans.delays = SwitchDelays()
+        } label: {
+          Label("Reset", systemImage: "arrow.counterclockwise")
+        }
+        .buttonStyle(.borderless)
+        .disabled(fans.thresholds == SwitchTemperatures() && fans.delays == SwitchDelays())
+        .help("Reset Smart to 70°C for 2s and Auto to 60°C for 20s")
+        .accessibilityLabel("Reset temperatures and delays")
+      }.font(.caption)
+    }.fixedSize(horizontal: false, vertical: true).frame(width: 248).padding(16)
+      .onAppear { app.refreshLogin() }
   }
 }
 

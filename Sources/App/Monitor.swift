@@ -107,7 +107,6 @@ struct MonitorStrip: View {
   @State private var sliding = false
   @State private var dragStart: NSPoint?
   @State private var moved = false
-  @Namespace private var indicator
   private var motion: Animation? { reduce ? nil : .easeInOut(duration: 0.17) }
   private var header: some View {
     HStack(spacing: 5) {
@@ -188,36 +187,7 @@ struct MonitorStrip: View {
 
   private var controls: some View {
     VStack(spacing: 5) {
-      HStack(spacing: 3) {
-        ForEach(Mode.allCases, id: \.self) { item in
-          let selected = fans.selectedMode == item
-          Button {
-            fans.select(item)
-          } label: {
-            VStack(spacing: 2) {
-              Image(systemName: item.symbol).font(.system(size: 13, weight: .medium))
-              Text(item == .auto ? "macOS" : item.rawValue).font(.system(size: 10, weight: .medium))
-            }.frame(maxWidth: .infinity, minHeight: 36)
-              .foregroundStyle(selected ? .white : Color.primary)
-              .background {
-                if selected {
-                  RoundedRectangle(cornerRadius: 9).fill(
-                    Color(red: 0.01, green: 0.45, blue: 0.48).gradient
-                  ).matchedGeometryEffect(id: "mode", in: indicator)
-                } else {
-                  RoundedRectangle(cornerRadius: 9).fill(.secondary.opacity(0.10))
-                }
-              }.contentShape(Rectangle())
-          }.disabled(item != .auto && !fans.ready && !(item == .smart && fans.canArm && fans.smartSwitching))
-            .help("\(item.rawValue) · \(item.subtitle)")
-            .accessibilityAddTraits(selected ? .isSelected : [])
-        }
-      }.animation(motion, value: fans.selectedMode)
-      HStack(spacing: 6) {
-        SpeedSlider(fans: fans, dragging: $sliding).controlSize(.small)
-        Text(fans.mode == .auto ? "Auto" : "\(Int(fans.rpm)) RPM")
-          .font(.caption.monospacedDigit()).frame(width: 74, alignment: .trailing)
-      }
+      CompactControls(fans: fans, sliding: $sliding)
       HStack(spacing: 5) {
         VStack(alignment: .leading, spacing: 1) {
           Text(fans.standby || fans.countdown != nil ? fans.hint : fans.readings.smartSummary(fans.source))
@@ -268,13 +238,19 @@ struct MonitorStrip: View {
   }
 }
 
-@MainActor final class Monitors: ObservableObject {
+@MainActor final class Monitors: NSObject, ObservableObject, NSWindowDelegate {
   @Published var pinned = UserDefaults.standard.object(forKey: "pinMonitors") as? Bool ?? true
   private var panels: [NSPanel] = []
   private var controls: NSWindow?
   var makeWindow: (() -> NSWindow?)?
   private weak var fans: Fans?
   var raisedFromStrip = false
+
+  func windowWillClose(_ notification: Notification) {
+    // Drop the hosting tree and its live subscriptions while only the menu bar is visible.
+    controls = nil
+    raisedFromStrip = false
+  }
 
   func toggleWindow() {
     if let controls,

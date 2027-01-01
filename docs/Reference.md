@@ -45,8 +45,7 @@ The power button in the expanded strip or the window quits Vanelet
 and requests macOS control. Command-Q does the same. With Run in background enabled,
 closing the window keeps the current mode active without a Dock icon.
 **Open at login** registers Vanelet with macOS and enables background mode. At login the window and floating monitors stay hidden. A normal launch retains your pin preference.
-Use the menu bar fan to open the window, change monitor visibility,
-disable automatic recovery or quit. Vanelet starts in macOS Auto. If Smart switching was armed, it reconnects to the approved helper after launch or wake and watches fresh readings. The menu bar, window and floating strip show the destination and remaining seconds.
+The menu bar shows Peak in °C. Smart · Auto means Smart is watching while macOS controls both fans. Smart ↻ means Vanelet is cooling. Hold indicates thermal protection. Click the fan for controls, the pin for floating monitors, the gear for settings or the Vanelet name for the full window. Vanelet starts in macOS Auto. If Smart switching was armed, it reconnects to the approved helper after launch or wake and watches fresh readings. The menu bar, window and floating strip show the destination and remaining seconds.
 
 ## Controls
 

@@ -143,8 +143,7 @@ struct Panel: View {
             .caption)
           Text(fans.temperature > 0 ? "\(fans.temperature)°C" : "—")
             .font(.system(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(thermal)
-            .monospacedDigit().contentTransition(.numericText(value: Double(fans.temperature)))
-            .animation(motion, value: fans.temperature)
+            .monospacedDigit()
           PeakLabel(readings: fans.readings)
         }.frame(width: 91, alignment: .leading)
         VStack(alignment: .leading, spacing: 3) {
@@ -205,7 +204,7 @@ struct Panel: View {
                 withAnimation(motion) { hovered = inside ? option : nil }
               }
               .contentShape(Rectangle())
-          }.buttonStyle(.plain).disabled(option != .auto && !fans.ready && !(option == .smart && fans.canArm && fans.smartSwitching))
+          }.buttonStyle(.plain).disabled(!fans.canSelect(option))
             .accessibilityLabel("\(option.rawValue), \(option.subtitle)")
             .accessibilityAddTraits(selected ? .isSelected : [])
         }
@@ -216,8 +215,6 @@ struct Panel: View {
         Text(fans.mode == .auto ? "Auto" : "\(Int(fans.rpm)) RPM").monospacedDigit().font(
           .callout.weight(.medium)
         ).frame(width: 82, alignment: .trailing)
-          .contentTransition(.numericText())
-          .animation(dragging ? nil : motion, value: fans.rpm)
       }
       HStack {
         Text(fans.hint).font(.caption).foregroundStyle(.secondary).fixedSize(
@@ -244,12 +241,11 @@ struct Panel: View {
           .disabled(!fans.ready || fans.mode != .auto || fans.minimum > 7226)
           .help("Increase both fans 600 RPM above the faster starting speed for six seconds.")
         }
-      }.frame(minHeight: 32).animation(motion, value: fans.hint)
+      }.frame(minHeight: 32).animation(motion, value: fans.selectedMode)
     }.padding(18).frame(width: 420)
       .onReceive(
         NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
       ) { _ in monitors.raisedFromStrip = false }
-
   }
 }
 @main enum Entry {
