@@ -131,7 +131,7 @@ struct Panel: View {
         )
         .accessibilityLabel(monitors.pinned ? "Unpin monitors" : "Pin monitors")
         .keyboardShortcut("p", modifiers: [.command, .shift])
-        BackgroundSettings(app: app, monitors: monitors, fans: fans)
+        BackgroundSettings(app: app, fans: fans)
         QuitButton(quit: fans.quit)
       }
       HStack(spacing: 16) {

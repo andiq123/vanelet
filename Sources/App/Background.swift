@@ -102,7 +102,6 @@ import SwiftUI
 
 struct BackgroundSettings: View {
   @ObservedObject var app: Delegate
-  @ObservedObject var monitors: Monitors
   @ObservedObject var fans: Fans
   @State private var showing = false
 
@@ -121,9 +120,6 @@ struct BackgroundSettings: View {
         VStack(alignment: .leading, spacing: 10) {
           setting("Run in background", $app.background)
           Text("Close → menu bar · No Dock icon").font(.caption).foregroundStyle(.secondary)
-          setting("Floating monitors", Binding(
-            get: { monitors.pinned }, set: { _ in monitors.toggle() }
-          ))
           Divider()
           setting("Smart switching", $fans.smartSwitching)
           ThresholdSlider(hot: true, thresholds: $fans.thresholds)
