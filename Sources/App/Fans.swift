@@ -64,6 +64,18 @@ enum Mode: String, CaseIterable {
       }
     }
   }
+  @Published var thresholds: SwitchTemperatures = {
+    let saved = UserDefaults.standard.dictionary(forKey: "switchTemperatures") as? [String: Int]
+    guard let hot = saved?["hot"], let cool = saved?["cool"] else { return SwitchTemperatures() }
+    return SwitchTemperatures(hot: hot, cool: cool)
+  }() {
+    didSet {
+      guard thresholds != oldValue else { return }
+      switchTimer = SmartSwitch()
+      UserDefaults.standard.set(["hot": thresholds.hot, "cool": thresholds.cool],
+                                forKey: "switchTemperatures")
+    }
+  }
   private var recovery = SmartRecovery()
   private var switchTimer = SmartSwitch()
   @Published private(set) var standby = false
@@ -92,7 +104,7 @@ enum Mode: String, CaseIterable {
   var thermalColor: Color { temperature >= 90 ? .red : temperature >= 80 ? .orange : .teal }
   var hint: String {
     if cooling { return recoveryLabel }
-    if standby { return "macOS Auto · ≥\(SmartSwitch.hot)° → Smart" }
+    if standby { return "macOS Auto · ≥\(thresholds.hot)° → Smart" }
     if !note.isEmpty { return note }
     if mode == .auto && !systemActive { return "Waiting for macOS control of both fans." }
     if !serviceEnabled { return "Enable fan control once in Login Items & Extensions." }
@@ -104,7 +116,7 @@ enum Mode: String, CaseIterable {
         ? "macOS controls both fans · Controls unlocked"
         : "macOS controls both fans. Smart uses Vanelet’s curve."
     case .smart:
-      return readings.smartSummary(source) + (smartSwitching ? " · ≤\(SmartSwitch.cool)° → Auto" : " · Safety at 90°C")
+      return readings.smartSummary(source) + (smartSwitching ? " · ≤\(thresholds.cool)° → Auto" : " · Safety at 90°C")
     case .boost: return "1,200 RPM above starting speed · Auto at 90°C"
     case .manual: return "Changes apply live · Auto at 90°C"
     }
@@ -254,7 +266,7 @@ enum Mode: String, CaseIterable {
       _ = recovery.update(at: now, peak: temperature, eligible: ready && authorized && auto)
     } else if smartCycle && switchTimer.shouldSwitch(
       at: now, peak: temperature, running: !standby,
-      eligible: ready && authorized && (standby ? auto : manual)
+      eligible: ready && authorized && (standby ? auto : manual), thresholds: thresholds
     ) {
       standby.toggle()
       startMode(standby ? .auto : .smart)

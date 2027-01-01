@@ -39,6 +39,29 @@ struct SmartCurveTests {
     precondition(!change(82, 77, eligible: false))
     precondition(!change(83, 80) && !change(84, 80) && !change(85, 90))
     print("Smart switching passed hot, cool, interruption, gap and cutoff checks.")
+    let defaults = SwitchTemperatures()
+    precondition(defaults.hot == 70 && defaults.cool == 60)
+    precondition(defaults.smartRange == 65...85 && defaults.autoRange == 45...65)
+    precondition(SwitchTemperatures(hot: 70, cool: 66) == defaults)
+    precondition(SwitchTemperatures(hot: 90, cool: 60) == defaults)
+    precondition(SwitchTemperatures(hot: 55, cool: 45).autoRange == 45...50)
+    precondition(SwitchTemperatures(hot: 85, cool: 75).smartRange == 80...85)
+    let custom = SwitchTemperatures(hot: 79, cool: 65)
+    for t in 0...10 {
+      precondition(!cycle.shouldSwitch(at: Double(t), peak: 78, running: false,
+                                       eligible: true, thresholds: custom))
+    }
+    for t in 11...13 {
+      let switched = cycle.shouldSwitch(at: Double(t), peak: 79, running: false,
+                                        eligible: true, thresholds: custom)
+      precondition(switched == (t == 13))
+    }
+    for t in 14...34 {
+      let switched = cycle.shouldSwitch(at: Double(t), peak: 65, running: true,
+                                        eligible: true, thresholds: custom)
+      precondition(switched == (t == 34))
+    }
+    print("Custom thresholds passed range, separation, defaults and handoff checks.")
     var recovery = SmartRecovery()
     func sample(_ time: Int, _ peak: Int = 78, eligible: Bool = true) -> Bool {
       recovery.update(at: Double(time), peak: peak, eligible: eligible)

@@ -69,7 +69,12 @@ Quit other fan controllers first. Choose a preset or move the slider.
 The floor is the highest measured speed, target or minimum at startup.
 Normal control has no duration limit. Choose Smart with Smart switching
 enabled to arm the cycle. Peak controls the handoff even if CPU or GPU
-is selected for the speed curve. At 70°C or above for two continuous
+is selected for the speed curve. Settings saves both thresholds in 1°C
+steps, with Smart at 55–85°C and Auto at 45–75°C. They stay at least
+5°C apart. Reset restores both defaults without changing other settings.
+Changing either value restarts the switching timer.
+
+By default, at 70°C or above for two continuous
 seconds, Smart takes over. At 60°C or below for 20 continuous seconds,
 macOS takes over. Between thresholds the current controller stays active.
 

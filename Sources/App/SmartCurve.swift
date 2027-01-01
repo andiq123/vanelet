@@ -71,18 +71,42 @@ struct SmartRecovery {
   }
 }
 
+struct SwitchTemperatures: Equatable {
+  static let gap = 5
+  static let hotRange = 55...85
+  static let coolRange = 45...75
+  let hot: Int
+  let cool: Int
+
+  init(hot: Int = 70, cool: Int = 60) {
+    guard Self.hotRange.contains(hot), Self.coolRange.contains(cool),
+          hot - cool >= Self.gap else {
+      self = Self()
+      return
+    }
+    self.hot = hot
+    self.cool = cool
+  }
+
+  var smartRange: ClosedRange<Int> {
+    max(Self.hotRange.lowerBound, cool + Self.gap)...Self.hotRange.upperBound
+  }
+  var autoRange: ClosedRange<Int> {
+    Self.coolRange.lowerBound...min(Self.coolRange.upperBound, hot - Self.gap)
+  }
+}
+
 // A gap between samples breaks the continuous hot or cool interval.
 struct SmartSwitch {
-  static let hot = 70
-  static let cool = 60
   static let hotSeconds = 2
   static let coolSeconds = 20
   private var since: Double?
   private var previous: Double?
 
-  mutating func shouldSwitch(at now: Double, peak: Int, running: Bool, eligible: Bool) -> Bool {
+  mutating func shouldSwitch(at now: Double, peak: Int, running: Bool, eligible: Bool,
+                           thresholds: SwitchTemperatures = SwitchTemperatures()) -> Bool {
     guard eligible, (10..<90).contains(peak),
-          running ? peak <= Self.cool : peak >= Self.hot else {
+          running ? peak <= thresholds.cool : peak >= thresholds.hot else {
       self = SmartSwitch()
       return false
     }

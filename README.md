@@ -19,7 +19,7 @@ See what’s heating up your Mac and adjust both fans from a floating monitor. B
 
 Turn on **Settings → Run in background** to close the window and hide the Dock icon. Use the menu bar fan to reopen Vanelet, show the floating monitor or quit. Drag the monitor to move it and hover for controls.
 
-With **Smart switching** on, the menu bar shows who controls the fans.
+Choose **Settings → Smart switching** to adjust the two temperatures. The defaults are
 
 - **Peak ≥70°C for 2s → Smart ↻** ramps up cooling.
 - **Peak ≤60°C for 20s → Auto ↻** returns control to macOS and watches for heat.

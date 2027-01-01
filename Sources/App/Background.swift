@@ -126,17 +126,65 @@ struct BackgroundSettings: View {
           ))
           Divider()
           setting("Smart switching", $fans.smartSwitching)
+          ThresholdSlider(hot: true, thresholds: $fans.thresholds)
+          ThresholdSlider(hot: false, thresholds: $fans.thresholds)
           HStack {
-            Label("≥\(SmartSwitch.hot)° → Smart", systemImage: "arrow.up")
-              .foregroundStyle(.orange)
+            Text("90°C cutoff → macOS").foregroundStyle(.secondary)
             Spacer()
-            Label("≤\(SmartSwitch.cool)° → Auto", systemImage: "arrow.down")
-              .foregroundStyle(.teal)
-          }.font(.callout.weight(.medium)).monospacedDigit()
-            .opacity(fans.smartSwitching ? 1 : 0.5)
-            .help("Peak ≥70°C for 2s starts Smart. Peak ≤60°C for 20s returns to macOS.")
-          Text("90°C safety cutoff → macOS").font(.caption).foregroundStyle(.secondary)
+            Button { fans.thresholds = SwitchTemperatures() } label: {
+              Label("Reset", systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(.borderless)
+            .disabled(fans.thresholds == SwitchTemperatures())
+            .help("Reset switching temperatures to 70°C and 60°C")
+            .accessibilityLabel("Reset switching temperatures")
+          }.font(.caption)
         }.fixedSize(horizontal: false, vertical: true).frame(width: 248).padding(16)
       }
+  }
+}
+
+private struct ThresholdSlider: View {
+  let hot: Bool
+  @Binding var thresholds: SwitchTemperatures
+  @Environment(\.accessibilityReduceMotion) private var reduce
+  @State private var dragging = false
+
+  private var value: Int { hot ? thresholds.hot : thresholds.cool }
+  private var range: ClosedRange<Int> { hot ? thresholds.smartRange : thresholds.autoRange }
+  private var tint: Color { hot ? .orange : .teal }
+
+  private func setValue(_ input: Double) {
+    let next = min(range.upperBound, max(range.lowerBound, Int(input.rounded())))
+    if next == value { return }
+    thresholds = hot
+      ? SwitchTemperatures(hot: next, cool: thresholds.cool)
+      : SwitchTemperatures(hot: thresholds.hot, cool: next)
+  }
+
+  var body: some View {
+    VStack(spacing: 2) {
+      HStack(spacing: 5) {
+        Image(systemName: hot ? "arrow.up" : "arrow.down").foregroundStyle(tint)
+        Text(hot ? "Smart" : "Auto").fontWeight(.medium)
+        Text("· \(hot ? SmartSwitch.hotSeconds : SmartSwitch.coolSeconds)s")
+          .foregroundStyle(.secondary)
+        Spacer()
+        Text("\(value)°C").monospacedDigit().fontWeight(.semibold).foregroundStyle(tint)
+          .contentTransition(.numericText())
+          .animation(reduce ? nil : .easeOut(duration: 0.12), value: value)
+      }.font(.callout)
+      Slider(value: Binding(get: { Double(value) }, set: setValue),
+             in: Double(SwitchTemperatures.coolRange.lowerBound)...Double(SwitchTemperatures.hotRange.upperBound),
+             onEditingChanged: { dragging = $0 })
+        .controlSize(.small).tint(tint)
+        .accessibilityLabel(hot ? "Start Smart at" : "Return to macOS Auto at")
+        .accessibilityValue("\(value) degrees Celsius")
+        .accessibilityAdjustableAction { direction in
+          setValue(Double(value + (direction == .increment ? 1 : -1)))
+        }
+        .help("\(range.lowerBound)–\(range.upperBound)°C · Keep thresholds at least \(SwitchTemperatures.gap)°C apart")
+        .animation(dragging || reduce ? nil : .easeInOut(duration: 0.2), value: thresholds)
+    }
   }
 }
