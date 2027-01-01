@@ -1,0 +1,297 @@
+import Combine
+import ServiceManagement
+import SwiftUI
+
+enum Mode: String, CaseIterable {
+  case auto = "Auto"
+  case smart = "Smart"
+  case boost = "Boost"
+  case manual = "Manual"
+  var subtitle: String {
+    switch self {
+    case .auto: "macOS"
+    case .smart: "Vanelet"
+    case .boost: "+1,200 RPM"
+    case .manual: "Set RPM"
+    }
+  }
+  var symbol: String {
+    switch self {
+    case .auto: "apple.logo"
+    case .smart: "waveform.path.ecg"
+    case .boost: "wind"
+    case .manual: "slider.horizontal.3"
+    }
+  }
+}
+
+@MainActor final class Fans: ObservableObject {
+  @Published var speeds = [0, 0]
+  @Published var targets = [0, 0]
+  @Published var readings = Readings()
+  var temperature: Int { readings.peak }
+  @Published private(set) var source =
+    Source(rawValue: UserDefaults.standard.string(forKey: "smartSource") ?? "") ?? .peak
+  func setSource(_ newSource: Source) {
+    source = newSource
+    UserDefaults.standard.set(source.rawValue, forKey: "smartSource")
+  }
+  @Published var history: [Int] = []
+  @Published var rpm = 3500.0
+  @Published var status = "Connecting…"
+  @Published var note = ""
+  @Published var mode = Mode.auto
+  @Published var busy = false
+  @Published var ready = false
+  @Published var testing = false
+  @Published var minimum = 2317
+  @Published var authorized = false
+  @Published private(set) var systemActive = false
+  @Published var serviceEnabled = FanService.enabled
+  private var client: Int32 = -1
+  private var deadline: Date?
+  private var connectionID = UUID()
+  private let connected = smc_open()
+  private var activity: NSObjectProtocol?
+  private var sample = 0
+  private var recovery = SmartRecovery()
+  var cooling: Bool { recovery.remaining != nil }
+  var recoveryLabel: String {
+    "Smart resumes at ≤78°C · \(recovery.remaining ?? 0)s"
+  }
+  private var curve = SmartCurve(temperature: 55)
+
+  private var systemControlled: Bool {
+    read_key("Ftst") == 0
+      && ["F0Md", "F1Md"].allSatisfy { (key: String) in
+        let mode = read_key(key)
+        return mode == 0 || mode == 3
+      }
+  }
+  var thermalColor: Color { temperature >= 90 ? .red : temperature >= 80 ? .orange : .teal }
+  var hint: String {
+    if cooling { return recoveryLabel + " · Auto cancels" }
+    if !note.isEmpty { return note }
+    if mode == .auto && !systemActive { return "Waiting for macOS control of both fans." }
+    if !serviceEnabled { return "Enable fan control once in Login Items & Extensions." }
+    if busy && !authorized { return "Connecting to the signed fan controller…" }
+    if testing { return "Six-second check · Returns to Auto" }
+    switch mode {
+    case .auto:
+      return authorized
+        ? "macOS controls both fans · Controls unlocked"
+        : "macOS controls both fans. Smart uses Vanelet’s curve."
+    case .smart: return readings.smartSummary(source) + " · Auto at 90°C"
+    case .boost: return "1,200 RPM above starting speed · Auto at 90°C"
+    case .manual: return "Changes apply live · Auto at 90°C"
+    }
+  }
+
+  func select(_ newMode: Mode, test: Bool = false) {
+    guard newMode == .auto || ready else { return }
+    recovery = SmartRecovery()
+    startMode(newMode, test: test)
+  }
+
+  private func startMode(_ newMode: Mode, test: Bool = false) {
+    let wasAuto = mode == .auto
+    mode = newMode
+    testing = test
+    note = ""
+    if authorized { deadline = nil }
+    switch mode {
+    case .auto:
+      if busy && !authorized { closeSession() }
+      return
+    case .boost: rpm = Double(min(7826, minimum + (test ? 600 : 1200)))
+    case .manual: rpm = max(rpm, Double(minimum))
+    case .smart:
+      if wasAuto { rpm = min(7826, Double(minimum + 300)) }
+      curve = SmartCurve(temperature: readings.input(source))
+    }
+    if wasAuto && !busy { authorize() }
+  }
+
+  func systemSleep() {
+    select(.auto)
+    note = "Sleep detected · Staying in Auto"
+  }
+
+  func tick() {
+    guard connected else {
+      status = "SMC unavailable"
+      return
+    }
+    func value(_ key: String) -> Int {
+      let v = read_key(key)
+      return (0...10000).contains(v) ? Int(ceil(v)) : -1
+    }
+    speeds = [value("F0Ac"), value("F1Ac")]
+    targets = [value("F0Tg"), value("F1Tg")]
+    readings = Readings.sample { read_key($0) }
+    sample += 1
+    if sample % 8 == 0 && !busy {
+      let enabled = FanService.enabled
+      if enabled != serviceEnabled {
+        serviceEnabled = enabled
+        note = ""
+      }
+    }
+    if sample % 2 == 0 {
+      history = Array((history + [temperature]).suffix(60))
+    }
+    let auto = systemControlled
+    systemActive = auto
+    let manual = ["F0Md", "F1Md"].allSatisfy { value($0) == 1 }
+    let other = !NSRunningApplication.runningApplications(
+      withBundleIdentifier: "com.crystalidea.macsfancontrol"
+    ).isEmpty
+    let now = ProcessInfo.processInfo.systemUptime
+    let available = (speeds + targets).allSatisfy { $0 >= 0 } && readings.available
+    let pressure = ProcessInfo.processInfo.thermalState.rawValue
+    let safe = available && readings.valid && pressure < 2 && !other
+    if cooling && (!available || other) {
+      recovery = SmartRecovery()
+      note = "Smart canceled · Check sensors and fan control"
+    }
+    if mode == .auto && auto { minimum = min(7826, max(2317, (speeds + targets).max() ?? 0)) }
+    if busy && !authorized && deadline.map({ Date() >= $0 }) == true {
+      closeSession()
+      note = "Controller connection timed out."
+    }
+    if !safe && mode != .auto {
+      if mode == .smart && available && !other {
+        recovery.pause(at: now)
+      }
+      mode = .auto
+      testing = false
+      note = other ? "Another controller opened." : "Thermal protection · Returning to Auto"
+    }
+    if mode == .smart {
+      if auto {
+        minimum = min(7826, max(minimum, (speeds + targets).max() ?? 0))
+        rpm = min(7826, Double(minimum + 300))
+        curve = SmartCurve(temperature: readings.input(source))
+      } else if manual && authorized && sample % 2 == 0 {
+        rpm = curve.next(
+          temperature: readings.input(source), minimum: Double(minimum), current: rpm)
+      }
+    }
+    if client >= 0 {
+      var event: CChar = 0
+      guard serve_ui(client, mode == .auto ? 0 : Int32(rpm), &event) else {
+        closeSession()
+        note = "Controller disconnected. Check automatic mode."
+        return
+      }
+      if event != 0 && !authorized {
+        authorized = true
+        deadline = nil
+      }
+      if event != 0 && event != 63 {
+        // T is a verified heat stop. A acknowledges our own Auto request.
+        // Neither should erase a pending cooldown or undo a user's cancellation.
+        if event == 84 && mode == .smart && available && !other {
+          recovery.pause(at: now)
+        }
+        if event == 84 || (event == 65 && cooling) {
+          startMode(.auto)
+        } else {
+          select(.auto)
+        }
+        switch event {
+        case 83: note = "Sleep or heartbeat gap · Staying in Auto"
+        case 84: note = "Thermal protection · Returning to Auto"
+        case 65: note = "macOS control verified"
+        default: note = "Controller stopped · Check fan readings"
+        }
+      }
+      if testing && manual && authorized {
+        if deadline == nil { deadline = Date().addingTimeInterval(6) }
+        if let deadline, Date() >= deadline { select(.auto) }
+      }
+    }
+    ready = safe && (mode != .auto || auto) && (!busy || (authorized && client >= 0))
+    if recovery.update(at: now, peak: temperature, eligible: ready && authorized && auto) {
+      startMode(.smart)
+    }
+    if other {
+      status = "Quit Macs Fan Control"
+    } else if mode == .auto && !auto {
+      status = busy ? "Checking recovery…" : "Check fan control"
+    } else if cooling {
+      status = "macOS · Smart paused"
+    } else if !safe {
+      status = "Thermal protection"
+    } else if busy && !authorized {
+      status = "Connecting…"
+    } else if mode == .auto {
+      status = "macOS · Auto"
+    } else if !manual {
+      status = "Starting…"
+    } else if testing {
+      status = "Test · \(max(0,Int(ceil(deadline?.timeIntervalSinceNow ?? 0))))s"
+    } else {
+      status = "Vanelet · \(mode.rawValue)"
+    }
+  }
+
+  func closeSession() {
+    recovery = SmartRecovery()
+    connectionID = UUID()
+    mode = .auto
+    testing = false
+    deadline = nil
+    if client >= 0 {
+      close(client)
+      client = -1
+    }
+    authorized = false
+    busy = false
+    if let activity {
+      ProcessInfo.processInfo.endActivity(activity)
+      self.activity = nil
+    }
+  }
+
+  func quit() {
+    closeSession()
+    NSApp.terminate(nil)
+  }
+
+  func authorize() {
+    guard connected && !busy else { return }
+    do { try FanService.register() } catch {
+      mode = .auto
+      note = "Unable to register fan control. Install Vanelet in Applications."
+      return
+    }
+    serviceEnabled = FanService.enabled
+    guard serviceEnabled else {
+      mode = .auto
+      note = "Allow Vanelet in Login Items & Extensions, then select a mode."
+      SMAppService.openSystemSettingsLoginItems()
+      return
+    }
+    busy = true
+    ready = false
+    deadline = Date().addingTimeInterval(10)
+    activity = ProcessInfo.processInfo.beginActivity(
+      options: [.userInitiatedAllowingIdleSystemSleep], reason: "Monitor manual fan speed")
+    let id = UUID()
+    connectionID = id
+    Task {
+      let fd = await Task.detached(priority: .userInitiated) { connect_controller() }.value
+      guard connectionID == id else {
+        if fd >= 0 { close(fd) }
+        return
+      }
+      guard fd >= 0 else {
+        closeSession()
+        note = "Controller unavailable. Check Login Items or close another copy."
+        return
+      }
+      client = fd
+    }
+  }
+}

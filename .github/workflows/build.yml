@@ -1,0 +1,21 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Ad hoc signatures exercise packaging only. Published builds need a team identity.
+      - name: Test and verify the Apple silicon disk image
+        run: make -j3 test dmg IDENTITY=-
