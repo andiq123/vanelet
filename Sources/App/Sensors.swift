@@ -50,8 +50,9 @@ struct Readings: Equatable {
       : "Smart · \(source.rawValue) \(self[source])°"
   }
   func input(_ source: Source) -> Double {
-    // Limit how much a cooler selected group can lower cooling demand.
-    Double(peak >= 80 ? peak : max(self[source], peak - 8))
+    // Gradually prioritize the hottest sensor from 72°C through 80°C.
+    let gap = min(8, max(0, 80 - peak))
+    return Double(max(self[source], peak - gap))
   }
 }
 

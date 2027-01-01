@@ -48,6 +48,15 @@ enum FanService {
       String(cString: name!) == "TCMz" ? .nan : 66
     })
     precondition(!missing.available && missing.missingKey == "TCMz" && missing.key == "TCMb")
+    var mixed = Readings()
+    mixed.cpu = 60
+    mixed.gpu = 68
+    for (hot, expected) in [(70, 62), (72, 64), (75, 70), (78, 76), (80, 80), (86, 86)] {
+      mixed.peak = hot
+      precondition(mixed.input(.cpu) == Double(expected))
+      precondition(mixed.input(.gpu) == Double(max(68, expected)))
+      precondition(mixed.input(.peak) == Double(hot))
+    }
     print("Rust sampling passed idle, missing, peak, rounding and fan mode checks.")
 
     let defaults = UserDefaults.standard
@@ -80,6 +89,7 @@ enum FanService {
     fans.systemSleep()
     sample(75, ticks: 20)
     precondition(!fans.busy && output == 0 && fans.countdown == nil)
+    now = ProcessInfo.processInfo.systemUptime // Rejoin the helper’s real connection clock.
     fans.systemWake(now: now)
     sample(75, ticks: 4)
     try await connect()
@@ -129,14 +139,22 @@ enum FanService {
     sample(65)
     try await connect()
     precondition(fans.standby)
+    // A safety trip on the very next 250 ms sample must not wait for a UI refresh.
+    sample(75, ticks: 11)
+    precondition(fans.mode == .smart && output > 0)
+    sample(95)
+    precondition(fans.cooling && output == 0 && fans.readings.peak == 95)
+    sample(65, ticks: 65)
     fans.select(.manual)
     fans.systemSleep()
+    now = ProcessInfo.processInfo.systemUptime // Rejoin the helper’s real connection clock.
     fans.systemWake(now: now)
     sample(65, ticks: 4)
     try await connect()
     precondition(fans.smartCycle && fans.standby && output == 0)
     fans.setSwitching(false)
     fans.systemSleep()
+    now = ProcessInfo.processInfo.systemUptime // Rejoin the helper’s real connection clock.
     fans.systemWake(now: now)
     sample(75, ticks: 12)
     precondition(!fans.busy && !fans.smartSwitching)

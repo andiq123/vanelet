@@ -28,6 +28,40 @@ struct SmartCurveTests {
     precondition(rpm <= 2950)
     var high = SmartCurve(temperature: 88)
     precondition(high.next(temperature: 88, minimum: 7800, current: 7826) == 7826)
+    // A short compile burst, rising sustained load, plateau and rebound.
+    var load = SmartCurve(temperature: 60)
+    var demand = 3800.0
+    for t in [60.0, 62, 65, 68, 71, 74, 77] {
+      let next = load.next(temperature: t, minimum: 2500, current: demand)
+      precondition(next >= demand && next <= demand + 500)
+      demand = next
+    }
+    precondition(demand >= 5700, "Rising load should lead the old curve")
+    for _ in 0..<90 {
+      demand = load.next(temperature: 70, minimum: 2500, current: demand)
+    }
+    let plateau = demand
+    for t in [70.0, 71, 69, 70, 70, 70, 69, 71] {
+      demand = load.next(temperature: t, minimum: 2500, current: demand)
+      precondition(abs(demand - plateau) <= 100)
+    }
+    for _ in 0..<15 {
+      demand = load.next(temperature: 60, minimum: 2500, current: demand)
+    }
+    let beforeRebound = demand
+    for _ in 0..<3 {
+      demand = load.next(temperature: 76, minimum: 2500, current: demand)
+    }
+    precondition(demand > beforeRebound)
+    var noisy = SmartCurve(temperature: 82)
+    var cooling = 7826.0
+    for i in 0..<90 {
+      let next = noisy.next(temperature: i % 2 == 0 ? 69 : 71, minimum: 2500, current: cooling)
+      precondition(next >= cooling - 80 && next <= 7826)
+      cooling = next
+    }
+    precondition(cooling < 6500, "Small fluctuations should not trap the fans at maximum")
+    print("Adaptive curve passed rising load, steady load, noisy cooldown and rebound scenarios.")
     var cycle = SmartSwitch()
     func change(_ t: Int, _ peak: Int, running: Bool = false, eligible: Bool = true) -> Bool {
       cycle.shouldSwitch(at: Double(t), peak: peak, running: running, eligible: eligible)

@@ -10,3 +10,10 @@ typedef struct {
 } Telemetry;
 
 Telemetry sample_telemetry(double (*read_key)(const char *));
+
+typedef struct {
+    double previous, older, filtered, stable, rise;
+    uint32_t cool_ticks;
+} CurveState;
+
+double smart_curve_step(CurveState *state, double input, double minimum, double current);

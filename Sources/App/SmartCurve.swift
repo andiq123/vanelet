@@ -1,44 +1,19 @@
 // One sample every half second while both fans are confirmed in manual mode.
 // Sensor checks and return to macOS bypass this filter.
 struct SmartCurve {
-  private var previous: Double
-  private var older: Double
-  private var filtered: Double
-  private var coolTicks = 0
+  private var state: CurveState
 
   static func initial(peak: Int, minimum: Int) -> Double {
     Double(min(7826, max(minimum + 300, peak >= 80 ? 5500 : peak >= 75 ? 4200 : 0)))
   }
 
   init(temperature: Double) {
-    previous = temperature
-    older = temperature
-    filtered = temperature
+    state = CurveState(previous: temperature, older: temperature, filtered: temperature,
+                       stable: temperature, rise: 0, cool_ticks: 0)
   }
 
   mutating func next(temperature: Double, minimum: Double, current: Double) -> Double {
-    // Median of three rejects one hot or cold sample without hiding sustained heat.
-    let stable = max(min(older, previous), min(max(older, previous), temperature))
-    older = previous
-    previous = temperature
-    filtered += (stable - filtered) * (stable > filtered ? 0.32 : 0.12)
-
-    if stable >= 80 {
-      coolTicks = 0
-      return 7826
-    }
-    let base = min(7826, minimum + 300)
-    let fraction = min(1, max(0, (filtered - 55) / 25))
-    let target = (base + fraction * (7826 - base)).rounded()
-    let delta = target - current
-    if delta < -150 {
-      coolTicks = min(8, coolTicks + 1)
-      guard coolTicks == 8 else { return current }
-      return max(target, current - 80)
-    }
-    coolTicks = 0
-    guard delta >= 100 else { return current }
-    return min(target, current + (stable >= 73 ? 500 : 300))
+    smart_curve_step(&state, temperature, minimum, current)
   }
 }
 

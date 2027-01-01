@@ -28,7 +28,8 @@ enum Mode: String, CaseIterable {
 @MainActor @Observable final class Fans {
   var speeds = [0, 0]
   var targets = [0, 0]
-  var readings = Readings()
+  private(set) var readings = Readings()
+  @ObservationIgnored private var live = Readings()
   var temperature: Int { readings.peak }
   private(set) var source =
     Source(rawValue: UserDefaults.standard.string(forKey: "smartSource") ?? "") ?? .peak
@@ -126,7 +127,7 @@ enum Mode: String, CaseIterable {
     return smartCycle ? "Smart ↻" : mode.rawValue
   }
   var statusBarTitle: String {
-    let peak = readings.available && temperature > 0 ? "\(temperature)°" : "—°"
+    let peak = live.available && live.peak > 0 ? "\(live.peak)°" : "—°"
     return "\(peak) \(menuTitle)"
   }
   var recoveryLabel: String {
@@ -201,8 +202,8 @@ enum Mode: String, CaseIterable {
     case .boost: rpm = Double(min(7826, minimum + (test ? 600 : 1200)))
     case .manual: rpm = max(rpm, Double(minimum))
     case .smart:
-      if wasAuto { rpm = SmartCurve.initial(peak: temperature, minimum: minimum) }
-      curve = SmartCurve(temperature: readings.input(source))
+      if wasAuto { rpm = SmartCurve.initial(peak: live.peak, minimum: minimum) }
+      curve = SmartCurve(temperature: live.input(source))
     }
     if wasAuto && !busy { authorize() }
   }
@@ -216,6 +217,7 @@ enum Mode: String, CaseIterable {
   func systemWake(now: Double = ProcessInfo.processInfo.systemUptime) {
     closeSession()
     sleeping = false
+    sample = 0
     resumeAfter = now + 1 // Allow the previous signed worker to release its socket.
     ready = false
     note = ""
@@ -229,10 +231,17 @@ enum Mode: String, CaseIterable {
       return
     }
     let data = sample_telemetry(read_key)
-    speeds = [Int(data.speeds.0), Int(data.speeds.1)]
-    targets = [Int(data.targets.0), Int(data.targets.1)]
-    readings = Readings(data)
+    let speeds = [Int(data.speeds.0), Int(data.speeds.1)]
+    let targets = [Int(data.targets.0), Int(data.targets.1)]
+    live = Readings(data)
+    let temperature = live.peak
     sample += 1
+    // Keep every sample for control. Batch routine visual updates with the chart.
+    if sample == 1 || sample % 2 == 0 || live.valid != readings.valid || !live.available {
+      self.speeds = speeds
+      self.targets = targets
+      readings = live
+    }
     if sample % 8 == 0 && !busy {
       let enabled = FanService.enabled
       if enabled != serviceEnabled {
@@ -250,9 +259,9 @@ enum Mode: String, CaseIterable {
     let other = !NSRunningApplication.runningApplications(
       withBundleIdentifier: "com.crystalidea.macsfancontrol"
     ).isEmpty
-    let available = readings.available && speeds.allSatisfy { $0 >= 0 } && targets.allSatisfy { $0 >= 0 }
+    let available = live.available && speeds.allSatisfy { $0 >= 0 } && targets.allSatisfy { $0 >= 0 }
     let pressure = ProcessInfo.processInfo.thermalState.rawValue
-    let safe = available && readings.valid && pressure < 2 && !other
+    let safe = available && live.valid && pressure < 2 && !other
     // A missing sample stops writes immediately. Keep the intent through a
     // short dropout, but require a complete safety hold before re-arming.
     if smartCycle && !available {
@@ -263,7 +272,7 @@ enum Mode: String, CaseIterable {
     let lost = missingSince.map { now - $0 >= 2 } ?? false
     if smartCycle && (other || lost) {
       changeMode(.auto)
-      note = other ? "Another controller opened." : "Missing reading · " + (readings.missingKey ?? "Fan RPM")
+      note = other ? "Another controller opened." : "Missing reading · " + (live.missingKey ?? "Fan RPM")
     }
     let verifiedMax = mode == .smart && authorized && manual && rpm == 7826
       && targets.allSatisfy { $0 == 7826 } && speeds.allSatisfy { (7044...8200).contains($0) }
@@ -290,10 +299,10 @@ enum Mode: String, CaseIterable {
       } else if auto {
         minimum = max(minimum, floor)
         rpm = SmartCurve.initial(peak: temperature, minimum: minimum)
-        curve = SmartCurve(temperature: readings.input(source))
+        curve = SmartCurve(temperature: live.input(source))
       } else if manual && authorized && sample % 2 == 0 {
         rpm = curve.next(
-          temperature: readings.input(source), minimum: Double(minimum), current: rpm)
+          temperature: live.input(source), minimum: Double(minimum), current: rpm)
       }
     }
     if client >= 0 {

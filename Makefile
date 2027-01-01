@@ -26,7 +26,7 @@ build/control.o: Sources/Hardware/vanelet.c Makefile | build
 	$(CC) $(CFLAGS) -DBRIDGE -DCONTROLLER -c $< -o $@
 build/read.o: Sources/Hardware/vanelet.c Makefile | build
 	$(CC) $(CFLAGS) -DBRIDGE -c $< -o $@
-build/telemetry.o: Sources/Hardware/telemetry.rs Sources/Hardware/temperature_keys.rs Sources/Hardware/telemetry.h Makefile | build
+build/telemetry.o: Sources/Hardware/telemetry.rs Sources/Hardware/curve.rs Sources/Hardware/temperature_keys.rs Sources/Hardware/telemetry.h Makefile | build
 	rustc --edition 2021 --crate-type lib --emit=obj -C opt-level=3 -C panic=abort -C codegen-units=1 $< -o $@
 build/ui.o: Sources/App/ui.c Sources/App/bridge.h Sources/Hardware/telemetry.h Makefile | build
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -65,8 +65,8 @@ clean:
 	rm -rf build
 .PHONY: curve-test install
 test: curve-test
-curve-test: | build
-	swiftc -O Sources/App/SmartCurve.swift Tests/SmartCurveTests.swift -o build/curve-tests
+curve-test: build/telemetry.o
+	swiftc -O -import-objc-header Sources/Hardware/telemetry.h Sources/App/SmartCurve.swift Tests/SmartCurveTests.swift build/telemetry.o -o build/curve-tests
 	./build/curve-tests
 install: release
 	Tools/install-local.sh

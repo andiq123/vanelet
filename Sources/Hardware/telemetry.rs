@@ -1,4 +1,5 @@
 // Read-only UI sampling. The privileged worker checks its own sensors and limits.
+mod curve;
 mod temperature_keys;
 use std::ffi::c_char;
 

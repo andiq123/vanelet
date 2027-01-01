@@ -5,7 +5,7 @@
 Build with Xcode, Rust 1.89 or later and an Apple Development identity.
 The native interface is in Sources/App, the Rust worker and supervisor in
 Sources/Controller and the read-only Rust sampler and IOKit bridge in Sources/Hardware.
-The app samples every 250 ms. Only the UI caches key formats, clearing them after wake or a failed read. Both processes read live values independently. Menu bar temperatures refresh once per second and mode changes appear on the next sample.
+The app samples every 250 ms. Routine readings refresh every 500 ms, while safety checks use every sample. Only the UI caches key formats, clearing them after wake or a failed read. Both processes read live values independently. Menu bar temperatures refresh once per second and mode changes appear on the next sample.
 
 ```sh
 make test release
@@ -57,7 +57,10 @@ Quit other fan controllers first. Choose a preset or move the slider.
   from 300 RPM above the starting floor at 55°C to the maximum at 80°C.
   Smart starts at a minimum of 4200 RPM from 75°C or 5500 RPM from 80°C.
   A three-sample median and slower cooling filter suppress brief changes.
-  Every half second, demand can rise by 300 RPM, or 500 RPM at 73°C.
+  A rapidly rising median from 65°C gives the Rust curve up to 3°C of
+  headroom. It fades as the temperature levels out and clears on a decline.
+  Every half second, demand can rise by 300 RPM, or 500 RPM during a
+  rapid rise or from 73°C.
   A median of 80°C requests maximum with the worker limiting live
   increases to 500 RPM per update. It holds until demand stays over 150 RPM below
   the target for eight samples, then falls by up to 80 RPM per sample.
@@ -112,7 +115,7 @@ The controller excludes idle performance readings at 40°C or below 10°C
 and ignores missing optional performance keys. Missing required data immediately stops the override.
 A brief UI sampling failure while switching can recover after a safety
 hold. Two seconds of missing readings stop the session without changing the saved preference. Before smoothing, Smart limits the difference between its
-input and the hottest reading to 8°C. Peak takes priority from 80°C. These are app settings, not Apple
+input and the hottest reading to 8°C. From 72°C to 80°C the gap narrows to zero. Peak takes priority from 80°C. These are app settings, not Apple
 limits. The controller only accepts Mac16,8 and its observed fan limits.
 The UI also checks
 macOS thermal pressure, competing Macs Fan Control and sleep notifications.
