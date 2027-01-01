@@ -130,10 +130,9 @@ import ServiceManagement
     let title = " " + fans.statusBarTitle
     if button.title != title {
       button.title = title
-      button.setAccessibilityLabel("Vanelet · Peak " + fans.statusBarTitle)
+      button.setAccessibilityLabel("Vanelet · Peak" + title)
     }
-    let detail = fans.cooling ? fans.recoveryLabel : fans.hint
-    let tip = "Vanelet · " + fans.status + "\n" + detail
+    let tip = "Vanelet · " + fans.status + "\n" + fans.hint
     if button.toolTip != tip { button.toolTip = tip }
   }
 
@@ -200,10 +199,10 @@ struct SettingsContent: View {
       Text(app.loginStatus == .enabled ? "Login → menu bar only" : "Close → menu bar · No Dock icon")
         .font(.caption).foregroundStyle(.secondary)
       Divider()
-      setting("Smart switching", Binding(get: { fans.smartCycle }, set: fans.setSwitching))
+      setting("Smart switching", Binding(get: { fans.smartSwitching }, set: fans.setSwitching))
         .disabled(!fans.canToggleSwitching)
-        .help("Resume Smart switching on launch and wake. Choose Auto to stop.")
-      Text("Resumes on launch and wake").font(.caption).foregroundStyle(.secondary)
+        .help("Turn off to stop automatic switching across launches and wake.")
+      Text(fans.switchingPaused ? "Paused · Resumes on launch or wake" : "Resumes on launch and wake").font(.caption).foregroundStyle(.secondary)
       ThresholdSlider(hot: true, thresholds: $fans.thresholds, delays: $fans.delays)
       ThresholdSlider(hot: false, thresholds: $fans.thresholds, delays: $fans.delays)
       HStack {

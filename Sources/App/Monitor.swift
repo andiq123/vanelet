@@ -116,7 +116,7 @@ struct MonitorStrip: View {
           VStack(spacing: 0) {
             Text("→ " + countdown.target).font(.system(size: 9, weight: .medium))
             Text("\(countdown.seconds)s").foregroundStyle(.teal)
-              .contentTransition(reduce ? .identity : .numericText(countsDown: true))
+              .contentTransition(.opacity)
           }.frame(width: 45)
         } else {
           Image(
@@ -193,7 +193,7 @@ struct MonitorStrip: View {
           Text(fans.standby || fans.countdown != nil ? fans.hint : fans.readings.smartSummary(fans.source))
             .font(.system(size: 11, weight: .medium)).monospacedDigit()
             .contentTransition(.opacity).animation(motion, value: fans.source)
-            .help(fans.standby ? "Select macOS to stop switching." : "Smart uses at least Peak minus 8°C before smoothing.")
+            .help(fans.standby ? "Select macOS to pause until launch or wake." : "Smart uses at least Peak minus 8°C before smoothing.")
           Text("Peak = hottest sensor now · \(fans.readings.leader) (\(fans.readings.key))")
             .font(.system(size: 10)).foregroundStyle(.secondary)
             .contentTransition(.opacity).animation(motion, value: fans.readings.key)
@@ -206,8 +206,7 @@ struct MonitorStrip: View {
       }.frame(height: 28)
     }.padding(.horizontal, 11).frame(height: StripPosition.full - StripPosition.height)
       .buttonStyle(.plain)
-      .opacity(position.expanded ? 1 : 0).animation(motion, value: position.expanded)
-      .allowsHitTesting(position.expanded).accessibilityHidden(!position.expanded)
+      .transition(.opacity)
       .onChange(of: sliding) {
         position.editing = sliding
         if !sliding { position.hover(position.frame.contains(NSEvent.mouseLocation)) }
@@ -217,10 +216,10 @@ struct MonitorStrip: View {
   var body: some View {
     GeometryReader { geo in
       VStack(spacing: 0) {
-        if position.above { controls }
+        if position.expanded && position.above { controls }
         header
-        if !position.above { controls }
-      }.frame(
+        if position.expanded && !position.above { controls }
+      }.animation(motion, value: position.expanded).frame(
         width: geo.size.width, height: geo.size.height, alignment: position.above ? .bottom : .top
       )
       .clipped()

@@ -49,31 +49,20 @@ enum Mode: String, CaseIterable {
   @Published private(set) var systemActive = false
   @Published var serviceEnabled = FanService.enabled
   private var client: Int32 = -1
-  private var deadline: Date?
+  private var deadline: Double?
   private var connectionID = UUID()
   private let connected = smc_open()
   private var activity: NSObjectProtocol?
   private var sample = 0
-  // Remember the user's choice, never the temporary owner of the fans.
   private var sleeping = false
   private var resumeAfter = ProcessInfo.processInfo.systemUptime + 1
-  private var resumePending = UserDefaults.standard.bool(forKey: "rememberSmart")
-  private func rememberSmart(_ enabled: Bool) {
-    resumePending = false
-    UserDefaults.standard.set(enabled, forKey: "rememberSmart")
+  // The saved switch is independent of temporary modes and safety stops.
+  @Published private(set) var smartSwitching = UserDefaults.standard.bool(forKey: "rememberSmart") {
+    didSet { UserDefaults.standard.set(smartSwitching, forKey: "rememberSmart") }
   }
+  private var resumePending = true
+  var switchingPaused: Bool { smartSwitching && !smartCycle && !resumePending }
 
-  @Published var smartSwitching = UserDefaults.standard.object(forKey: "autoResumeSmart") as? Bool ?? true {
-    didSet {
-      UserDefaults.standard.set(smartSwitching, forKey: "autoResumeSmart")
-      switchTimer = SmartSwitch()
-      rememberSmart(smartCycle)
-      if !smartSwitching {
-        if standby { select(.auto) }
-        recovery = SmartRecovery()
-      }
-    }
-  }
   @Published var thresholds: SwitchTemperatures = {
     let saved = UserDefaults.standard.dictionary(forKey: "switchTemperatures") as? [String: Int]
     guard let hot = saved?["hot"], let cool = saved?["cool"] else { return SwitchTemperatures() }
@@ -98,14 +87,14 @@ enum Mode: String, CaseIterable {
     }
   }
 
-  // The saved preference alone doesn't mean a controller session is armed.
   func setSwitching(_ enabled: Bool) {
     if enabled {
-      guard canArm || (ready && mode == .smart) else { return }
-      smartSwitching = true
-      if mode == .auto && !standby { select(.smart) }
+      select(.smart)
     } else {
       smartSwitching = false
+      resumePending = false
+      if standby { changeMode(.auto) }
+      switchTimer = SmartSwitch()
     }
   }
 
@@ -131,6 +120,7 @@ enum Mode: String, CaseIterable {
     if mode == .smart && temperature >= 90 { return "Max" }
     if standby && systemActive { return authorized ? "Smart · Auto" : "Starting…" }
     if mode == .auto && systemActive && temperature >= 90 { return "Auto !" }
+    if mode == .auto && systemActive && switchingPaused { return "Auto · Paused" }
     if mode == .auto { return systemActive ? "Auto" : "Check" }
     if systemActive || !authorized { return "Starting…" }
     return smartCycle ? "Smart ↻" : mode.rawValue
@@ -146,9 +136,9 @@ enum Mode: String, CaseIterable {
   private var curve = SmartCurve(temperature: 55)
 
   func canSelect(_ choice: Mode) -> Bool {
-    choice == .auto || ready || (choice == .smart && smartSwitching && canArm)
+    choice == .auto || ready || (choice == .smart && canArm)
   }
-  var canToggleSwitching: Bool { smartCycle || canArm || (ready && mode == .smart) }
+  var canToggleSwitching: Bool { smartSwitching || canSelect(.smart) }
 
   var thermalColor: Color { temperature >= 90 ? .red : temperature >= 80 ? .orange : .teal }
   var hint: String {
@@ -161,14 +151,14 @@ enum Mode: String, CaseIterable {
       return "Peak ≥\(thresholds.hot)° for \(delays.hot)s → Smart"
     }
     if !note.isEmpty { return note }
-    if resumePending && serviceEnabled { return "Waiting to resume Smart…" }
+    if smartSwitching && resumePending && serviceEnabled { return "Waiting to resume Smart…" }
     if mode == .auto && !systemActive { return "Waiting for macOS control of both fans." }
     if !serviceEnabled { return "Enable fan control once in Login Items & Extensions." }
     if busy && !authorized { return "Connecting to the signed fan controller…" }
     if testing { return "Six-second check · Returns to Auto" }
     switch mode {
     case .auto:
-      return smartSwitching ? "Switching off · Select Smart to arm" : "macOS controls both fans."
+      return switchingPaused ? "Smart paused · Resumes on launch or wake" : "macOS controls both fans."
     case .smart:
       return readings.smartSummary(source) + (smartSwitching ? " · ≤\(thresholds.cool)° for \(delays.cool)s → Auto" : " · Peak priority")
     case .boost: return "1,200 RPM above starting speed · Auto at 90°C"
@@ -179,7 +169,8 @@ enum Mode: String, CaseIterable {
   func select(_ newMode: Mode, test: Bool = false) {
     guard canSelect(newMode) else { return }
     if newMode == .smart && standby { return }
-    rememberSmart(newMode == .smart && smartSwitching)
+    resumePending = false
+    if newMode == .smart && !smartSwitching { smartSwitching = true }
     changeMode(newMode, test: test)
   }
 
@@ -228,7 +219,7 @@ enum Mode: String, CaseIterable {
     resumeAfter = now + 1 // Allow the previous signed worker to release its socket.
     ready = false
     note = ""
-    resumePending = UserDefaults.standard.bool(forKey: "rememberSmart")
+    resumePending = true
   }
 
   func tick(now: Double = ProcessInfo.processInfo.systemUptime) {
@@ -253,7 +244,10 @@ enum Mode: String, CaseIterable {
       }
     }
     if sample % 2 == 0 {
-      history = Array(history.suffix(59)) + [temperature]
+      var points = history
+      if points.count == 60 { points.removeFirst() }
+      points.append(temperature)
+      history = points
     }
     let modes = [read_key("F0Md"), read_key("F1Md")]
     let auto = read_key("Ftst") == 0 && modes.allSatisfy { $0 == 0 || $0 == 3 }
@@ -281,7 +275,7 @@ enum Mode: String, CaseIterable {
       && targets.allSatisfy { $0 == 7826 } && speeds.allSatisfy { (7044...8200).contains($0) }
     let holdMax = verifiedMax && available && pressure < 2 && !other && temperature >= 90
     if mode == .auto && auto { minimum = min(7826, max(2317, (speeds + targets).max() ?? 0)) }
-    if busy && !authorized && deadline.map({ Date() >= $0 }) == true {
+    if busy && !authorized && deadline.map({ now >= $0 }) == true {
       closeSession()
       note = "Controller connection timed out."
     }
@@ -335,13 +329,16 @@ enum Mode: String, CaseIterable {
         switch event {
         case 83: note = "Sleep or heartbeat gap · Staying in Auto"
         case 84: note = "Thermal protection · Returning to Auto"
-        case 65: note = "macOS control verified"
+        case 65: note = switchingPaused ? "" : "macOS control verified"
         default: note = "Controller stopped · Check fan readings"
         }
       }
       if testing && manual && authorized {
-        if deadline == nil { deadline = Date().addingTimeInterval(6) }
-        if let deadline, Date() >= deadline { select(.auto) }
+        if deadline == nil { deadline = now + 6 }
+        if let deadline, now >= deadline {
+          changeMode(.auto)
+          resumePending = smartSwitching
+        }
       }
     }
     ready = safe && (mode != .auto || auto) && (!busy || (authorized && client >= 0))
@@ -379,11 +376,11 @@ enum Mode: String, CaseIterable {
     } else if busy && !authorized {
       status = "Connecting…"
     } else if mode == .auto {
-      status = standby ? "Auto ↻ Smart" : "macOS · Auto"
+      status = standby ? "Auto ↻ Smart" : (switchingPaused ? "Smart paused" : "macOS · Auto")
     } else if !manual {
       status = "Starting…"
     } else if testing {
-      status = "Test · \(max(0,Int(ceil(deadline?.timeIntervalSinceNow ?? 0))))s"
+      status = "Test · \(max(0,Int(ceil((deadline ?? now) - now))))s"
     } else {
       status = "Vanelet · \(mode.rawValue)"
     }
@@ -432,7 +429,7 @@ enum Mode: String, CaseIterable {
     }
     busy = true
     ready = false
-    deadline = Date().addingTimeInterval(10)
+    deadline = ProcessInfo.processInfo.systemUptime + 10
     activity = ProcessInfo.processInfo.beginActivity(
       options: [.userInitiatedAllowingIdleSystemSleep], reason: "Monitor manual fan speed")
     let id = UUID()

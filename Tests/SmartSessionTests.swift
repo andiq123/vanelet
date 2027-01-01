@@ -27,7 +27,7 @@ enum FanService {
   @MainActor static func main() async throws {
     let defaults = UserDefaults.standard
     for key in ["autoResumeSmart", "rememberSmart"] { defaults.removeObject(forKey: key) }
-    var now = ProcessInfo.processInfo.systemUptime + 5
+    var now = ProcessInfo.processInfo.systemUptime + 2
     var fans = Fans()
     func sample(_ temperature: Double, ticks: Int = 1) {
       peak = temperature
@@ -77,24 +77,47 @@ enum FanService {
     sample(95, ticks: 8)
     precondition(!fans.busy)
     FanService.enabled = true
+    now = ProcessInfo.processInfo.systemUptime + 3
     sample(95, ticks: 8)
     try await connect()
     precondition(fans.cooling && fans.countdown == nil && output == 0)
     precondition(fans.statusBarTitle == "95° Hold")
     sample(65)
     precondition(fans.menuTitle == "→ Rearm 15s")
+    // Temporary overrides pause the current session, not the saved choice.
     fans.select(.auto)
-    fans.closeSession()
-    fans = Fans()
     sample(75, ticks: 12)
-    precondition(!fans.busy && output == 0)
-    fans.select(.smart)
-    precondition(defaults.bool(forKey: "rememberSmart"), "not persisted")
+    precondition(fans.switchingPaused && fans.menuTitle == "Auto · Paused" && output == 0)
+    for mode in [Mode.manual, .boost, .auto] {
+      fans.select(mode)
+      precondition(fans.smartSwitching && defaults.bool(forKey: "rememberSmart"))
+    }
+    fans.select(.boost, test: true)
+    sample(65, ticks: 30)
+    precondition(fans.smartCycle && fans.standby && output == 0)
+    fans.closeSession()
+
+    // A replacement build reads the saved setting even after a manual session.
+    fans = Fans()
+    precondition(fans.smartSwitching)
+    now = ProcessInfo.processInfo.systemUptime + 2
+    sample(65)
+    try await connect()
+    precondition(fans.standby)
+    fans.select(.manual)
+    fans.systemSleep()
+    fans.systemWake(now: now)
+    sample(65, ticks: 4)
+    try await connect()
+    precondition(fans.smartCycle && fans.standby && output == 0)
     fans.setSwitching(false)
     fans.systemSleep()
     fans.systemWake(now: now)
     sample(75, ticks: 12)
-    precondition(!fans.busy && !fans.smartCycle)
-    print("Smart launch, wake, countdown, protection and explicit opt-out passed.")
+    precondition(!fans.busy && !fans.smartSwitching)
+    fans = Fans()
+    sample(75, ticks: 12)
+    precondition(!fans.busy && !fans.smartSwitching && !defaults.bool(forKey: "rememberSmart"))
+    print("Smart override, test, restart, wake and explicit opt-out passed.")
   }
 }

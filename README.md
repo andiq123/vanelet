@@ -24,6 +24,8 @@ Turn on **Settings → Smart switching** to start watching Peak. Adjust each tem
 - **Peak ≥70°C for 2s → Smart ↻** ramps up cooling.
 - **Peak ≤60°C for 20s → Auto ↻** returns control to macOS and watches for heat.
 
-Smart switching resumes on launch and wake. The countdown shows the next mode. Select **Auto** to stop switching and forget that choice. At a sustained 80°C, active Smart requests maximum cooling. At 90°C or above, only verified maximum cooling can continue. All other cases return to macOS.
+Smart switching stays enabled through updates, relaunches and sleep. **Auto**, **Manual** and **Boost** pause switching until you select **Smart**, reopen the app after quitting or wake the Mac. Turn off **Smart switching** to keep it off.
+
+The countdown shows the next mode. At a sustained 80°C, active Smart requests maximum cooling. At 90°C or above, only verified maximum cooling can continue. All other cases return to macOS.
 
 > Experimental, development-signed and unnotarized. Gatekeeper may block the download. [Build from source](docs/Reference.md#build).

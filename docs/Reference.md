@@ -91,7 +91,7 @@ macOS. Above the limit, enabling Smart only arms recovery.
 After a safety stop the cycle re-arms only after 15 seconds at or below
 78°C with acceptable thermal pressure. A repeat trip within two minutes
 extends this to 45 seconds. Re-arming still requires the hot threshold
-before Smart takes control. Sleep and quit release both fans. Persistent missing readings, another detected fan controller or a lost session stop the current cycle. Selecting Auto, Manual or Boost or turning switching off clears the saved choice. Manual and Boost never restart automatically.
+before Smart takes control. Sleep and quit release both fans. Persistent missing readings, another detected fan controller or a lost session stop the current cycle. Auto, Manual and Boost pause switching for this session. Choose Smart to resume immediately. The six-second test returns to macOS and re-arms saved switching. Only switching off the toggle clears the saved choice. Manual and Boost never restart automatically.
 
 The app does not intentionally prevent
 idle sleep. The chart shows up to 30 seconds of peak readings. Rotor
@@ -110,7 +110,7 @@ and readings observed on this Mac.
 The controller excludes idle performance readings at 40°C or below 10°C
 and ignores missing optional performance keys. Missing required data immediately stops the override.
 A brief UI sampling failure while switching can recover after a safety
-hold. Two seconds of missing readings cancel switching. Before smoothing, Smart limits the difference between its
+hold. Two seconds of missing readings stop the session without changing the saved preference. Before smoothing, Smart limits the difference between its
 input and the hottest reading to 8°C. Peak takes priority from 80°C. These are app settings, not Apple
 limits. The controller only accepts Mac16,8 and its observed fan limits.
 The UI also checks

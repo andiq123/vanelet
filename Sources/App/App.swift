@@ -38,7 +38,7 @@ struct Rotor: NSViewRepresentable {
   }
 }
 
-struct History: View {
+struct History: View, Equatable {
   let values: [Int]
   var body: some View {
     Canvas { context, size in
@@ -117,7 +117,7 @@ struct Panel: View {
         Label(fans.status, systemImage: fans.countdown != nil ? "timer" :
           (fans.authorized ? "lock.open.fill" : "circle.fill"))
           .monospacedDigit()
-          .contentTransition(reduce ? .identity : .numericText(countsDown: true))
+          .contentTransition(.opacity)
           .animation(motion, value: fans.status)
           .font(.callout.weight(.medium)).foregroundStyle(
             fans.temperature >= 90 ? Color.orange : .teal)
@@ -148,15 +148,17 @@ struct Panel: View {
         }.frame(width: 91, alignment: .leading)
         VStack(alignment: .leading, spacing: 3) {
           ThermalValues(readings: fans.readings, selected: fans.source, select: fans.setSource)
-          History(values: fans.history)
+          History(values: fans.history).equatable()
           HStack {
             SensorMenu(fans: fans)
             Spacer()
             Text("30s")
           }.font(.caption2).foregroundStyle(.secondary)
         }
-      }.padding(12).background(thermal.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
-        .animation(motion, value: thermal)
+      }.padding(12).background {
+        RoundedRectangle(cornerRadius: 14).fill(thermal.opacity(0.10))
+          .animation(motion, value: thermal)
+      }
         .help("Peak across chip, CPU and GPU readings. At 90°C only verified maximum Smart cooling can continue.")
       HStack(spacing: 10) {
         ForEach(0..<2, id: \.self) { i in
@@ -221,9 +223,9 @@ struct Panel: View {
           horizontal: false, vertical: true)
         Spacer()
         if fans.cooling {
-          Button("Stay in Auto") { fans.select(.auto) }
+          Button("Turn off Smart") { fans.setSwitching(false) }
         } else if fans.selectedMode == .smart {
-          Toggle("Auto ↔ Smart", isOn: $fans.smartSwitching)
+          Toggle("Auto ↔ Smart", isOn: Binding(get: { fans.smartSwitching }, set: fans.setSwitching))
             .toggleStyle(.switch).controlSize(.small).tint(.teal)
             .help("Switch to Smart when hot and macOS Auto when cool.")
         } else if !fans.busy && !fans.serviceEnabled {

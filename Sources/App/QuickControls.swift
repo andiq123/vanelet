@@ -87,7 +87,7 @@ struct QuickPanel: View {
       HStack(spacing: 6) {
         Image(systemName: fans.countdown != nil ? "timer" : "thermometer.medium")
         Text(fans.status).fontWeight(.semibold)
-          .contentTransition(reduce ? .identity : .numericText(countsDown: true))
+          .contentTransition(.opacity)
           .animation(motion, value: fans.status)
         Spacer(minLength: 2)
         Text(fans.readings.available ? fans.readings.leader + " · " + fans.readings.key : "—")
@@ -115,7 +115,7 @@ struct QuickPanel: View {
         .contentTransition(.opacity).animation(motion, value: fans.selectedMode)
       Divider()
       HStack {
-        Toggle(isOn: Binding(get: { fans.smartCycle }, set: fans.setSwitching)) {
+        Toggle(isOn: Binding(get: { fans.smartSwitching }, set: fans.setSwitching)) {
           Text("Smart switching").frame(maxWidth: .infinity, alignment: .leading)
         }.toggleStyle(.switch).tint(.teal).disabled(!fans.canToggleSwitching)
         if !fans.busy && !fans.serviceEnabled {
@@ -123,8 +123,6 @@ struct QuickPanel: View {
         } else if fans.selectedMode == .auto {
           Button("6s test") { fans.select(.boost, test: true) }
             .disabled(!fans.ready || fans.minimum > 7226)
-        } else if fans.cooling {
-          Button("Stay in Auto") { fans.select(.auto) }
         }
       }.controlSize(.small)
     }.padding(14).monospacedDigit()
