@@ -117,6 +117,12 @@ struct ThermalValues: View {
   @Environment(\.accessibilityReduceMotion) private var reduce
   @Namespace private var highlight
 
+  private func spokenLabel(_ label: String, value: Int, active: Bool) -> String {
+    let temperature = value < 0 ? "unavailable" : "\(value) degrees Celsius"
+    let selection = active ? ", selected for Smart" : ""
+    return "\(label), \(temperature)\(selection)"
+  }
+
   var body: some View {
     HStack(spacing: compact ? 2 : 5) {
       ForEach(Source.allCases, id: \.self) { source in
@@ -167,10 +173,7 @@ struct ThermalValues: View {
         }
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityHint("Choose this temperature for Smart")
-        .accessibilityLabel(
-          "\(label), " + (value < 0 ? "unavailable" : "\(value) degrees Celsius")
-            + (active ? ", selected for Smart" : "")
-        )
+        .accessibilityLabel(spokenLabel(label, value: value, active: active))
         .help(
           source == .peak
             ? "Peak is the hottest chip, CPU or GPU sensor right now. \(readings.leader) · \(readings.key). Click to follow Peak."
