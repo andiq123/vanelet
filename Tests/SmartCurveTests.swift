@@ -62,6 +62,23 @@ struct SmartCurveTests {
       precondition(switched == (t == 34))
     }
     print("Custom thresholds passed range, separation, defaults and handoff checks.")
+    precondition(SwitchDelays(hot: 0, cool: 0) == SwitchDelays())
+    precondition(SwitchDelays(hot: 11, cool: 61) == SwitchDelays())
+    for delays in [SwitchDelays(), SwitchDelays(hot: 1, cool: 5), SwitchDelays(hot: 10, cool: 60)] {
+      for running in [false, true] {
+        let duration = running ? delays.cool : delays.hot
+        for tick in 0...(duration * 4) {
+          let elapsed = Double(tick) / 4
+          let switched = cycle.shouldSwitch(
+            at: elapsed, peak: running ? 60 : (tick == 0 ? 70 : 81),
+            running: running, eligible: true, delays: delays)
+          precondition(switched == (tick == duration * 4))
+          if !switched { precondition(cycle.remaining == duration - tick / 4) }
+        }
+        precondition(cycle.remaining == nil)
+      }
+    }
+    print("Default and custom delays passed countdown and boundary checks.")
     var recovery = SmartRecovery()
     func sample(_ time: Int, _ peak: Int = 78, eligible: Bool = true) -> Bool {
       recovery.update(at: Double(time), peak: peak, eligible: eligible)

@@ -76,6 +76,29 @@ enum Mode: String, CaseIterable {
                                 forKey: "switchTemperatures")
     }
   }
+  @Published var delays = SwitchDelays(
+    hot: UserDefaults.standard.integer(forKey: "smartDelay"),
+    cool: UserDefaults.standard.integer(forKey: "autoDelay")
+  ) {
+    didSet {
+      guard delays != oldValue else { return }
+      switchTimer = SmartSwitch()
+      UserDefaults.standard.set(delays.hot, forKey: "smartDelay")
+      UserDefaults.standard.set(delays.cool, forKey: "autoDelay")
+    }
+  }
+
+  // The saved preference alone doesn't mean a controller session is armed.
+  func setSwitching(_ enabled: Bool) {
+    if enabled {
+      guard ready, mode == .auto || mode == .smart else { return }
+      smartSwitching = true
+      if mode == .auto && !standby { select(.smart) }
+    } else {
+      smartSwitching = false
+    }
+  }
+
   private var recovery = SmartRecovery()
   private var switchTimer = SmartSwitch()
   @Published private(set) var standby = false
@@ -104,7 +127,12 @@ enum Mode: String, CaseIterable {
   var thermalColor: Color { temperature >= 90 ? .red : temperature >= 80 ? .orange : .teal }
   var hint: String {
     if cooling { return recoveryLabel }
-    if standby { return "macOS Auto · ≥\(thresholds.hot)° → Smart" }
+    if smartCycle, let remaining = switchTimer.remaining {
+      return "Peak \(temperature)° → \(standby ? "Smart" : "Auto") in \(remaining)s"
+    }
+    if standby && authorized && systemActive {
+      return "Peak ≥\(thresholds.hot)° for \(delays.hot)s → Smart"
+    }
     if !note.isEmpty { return note }
     if mode == .auto && !systemActive { return "Waiting for macOS control of both fans." }
     if !serviceEnabled { return "Enable fan control once in Login Items & Extensions." }
@@ -112,11 +140,9 @@ enum Mode: String, CaseIterable {
     if testing { return "Six-second check · Returns to Auto" }
     switch mode {
     case .auto:
-      return authorized
-        ? "macOS controls both fans · Controls unlocked"
-        : "macOS controls both fans. Smart uses Vanelet’s curve."
+      return smartSwitching ? "Switching off · Select Smart to arm" : "macOS controls both fans."
     case .smart:
-      return readings.smartSummary(source) + (smartSwitching ? " · ≤\(thresholds.cool)° → Auto" : " · Safety at 90°C")
+      return readings.smartSummary(source) + (smartSwitching ? " · ≤\(thresholds.cool)° for \(delays.cool)s → Auto" : " · Safety at 90°C")
     case .boost: return "1,200 RPM above starting speed · Auto at 90°C"
     case .manual: return "Changes apply live · Auto at 90°C"
     }
@@ -266,7 +292,7 @@ enum Mode: String, CaseIterable {
       _ = recovery.update(at: now, peak: temperature, eligible: ready && authorized && auto)
     } else if smartCycle && switchTimer.shouldSwitch(
       at: now, peak: temperature, running: !standby,
-      eligible: ready && authorized && (standby ? auto : manual), thresholds: thresholds
+      eligible: ready && authorized && (standby ? auto : manual), thresholds: thresholds, delays: delays
     ) {
       standby.toggle()
       startMode(standby ? .auto : .smart)

@@ -82,9 +82,9 @@ import SwiftUI
     menu.addItem(.separator())
     add("Open Vanelet", #selector(openApp))
     add(monitors.pinned ? "Hide Monitors" : "Show Monitors", #selector(toggleMonitors))
-    if fans.selectedMode == .smart {
+    if fans.smartCycle || (fans.ready && (fans.mode == .auto || fans.mode == .smart)) {
       add("Smart switching", #selector(toggleSwitching))
-      menu.items.last?.state = fans.smartSwitching ? .on : .off
+      menu.items.last?.state = fans.smartCycle ? .on : .off
     }
     if fans.selectedMode != .auto {
       add(fans.standby ? "Stay in Auto" : "Return to macOS Auto", #selector(stop))
@@ -95,7 +95,7 @@ import SwiftUI
 
   @objc private func openApp() { monitors.showControls() }
   @objc private func toggleMonitors() { monitors.toggle() }
-  @objc private func toggleSwitching() { fans.smartSwitching.toggle() }
+  @objc private func toggleSwitching() { fans.setSwitching(!fans.smartCycle) }
   @objc private func stop() { fans.select(.auto) }
   @objc private func quit() { fans.quit() }
 }
@@ -121,19 +121,24 @@ struct BackgroundSettings: View {
           setting("Run in background", $app.background)
           Text("Close → menu bar · No Dock icon").font(.caption).foregroundStyle(.secondary)
           Divider()
-          setting("Smart switching", $fans.smartSwitching)
-          ThresholdSlider(hot: true, thresholds: $fans.thresholds)
-          ThresholdSlider(hot: false, thresholds: $fans.thresholds)
+          setting("Smart switching", Binding(get: { fans.smartCycle }, set: fans.setSwitching))
+            .disabled(!fans.smartCycle && (!fans.ready || (fans.mode != .smart && fans.mode != .auto)))
+            .help("Turn on to watch Peak and switch automatically.")
+          ThresholdSlider(hot: true, thresholds: $fans.thresholds, delays: $fans.delays)
+          ThresholdSlider(hot: false, thresholds: $fans.thresholds, delays: $fans.delays)
           HStack {
             Text("90°C cutoff → macOS").foregroundStyle(.secondary)
             Spacer()
-            Button { fans.thresholds = SwitchTemperatures() } label: {
+            Button {
+              fans.thresholds = SwitchTemperatures()
+              fans.delays = SwitchDelays()
+            } label: {
               Label("Reset", systemImage: "arrow.counterclockwise")
             }
             .buttonStyle(.borderless)
-            .disabled(fans.thresholds == SwitchTemperatures())
-            .help("Reset switching temperatures to 70°C and 60°C")
-            .accessibilityLabel("Reset switching temperatures")
+            .disabled(fans.thresholds == SwitchTemperatures() && fans.delays == SwitchDelays())
+            .help("Reset Smart to 70°C for 2s and Auto to 60°C for 20s")
+            .accessibilityLabel("Reset temperatures and delays")
           }.font(.caption)
         }.fixedSize(horizontal: false, vertical: true).frame(width: 248).padding(16)
       }
@@ -143,6 +148,13 @@ struct BackgroundSettings: View {
 private struct ThresholdSlider: View {
   let hot: Bool
   @Binding var thresholds: SwitchTemperatures
+  @Binding var delays: SwitchDelays
+  private var delay: Binding<Int> {
+    Binding(get: { hot ? delays.hot : delays.cool }, set: { seconds in
+      delays = hot ? SwitchDelays(hot: seconds, cool: delays.cool)
+                   : SwitchDelays(hot: delays.hot, cool: seconds)
+    })
+  }
   @Environment(\.accessibilityReduceMotion) private var reduce
   @State private var dragging = false
 
@@ -163,8 +175,16 @@ private struct ThresholdSlider: View {
       HStack(spacing: 5) {
         Image(systemName: hot ? "arrow.up" : "arrow.down").foregroundStyle(tint)
         Text(hot ? "Smart" : "Auto").fontWeight(.medium)
-        Text("· \(hot ? SmartSwitch.hotSeconds : SmartSwitch.coolSeconds)s")
-          .foregroundStyle(.secondary)
+        Stepper(value: delay, in: hot ? SwitchDelays.hotRange : SwitchDelays.coolRange) {
+          Text("\(delay.wrappedValue)s").monospacedDigit().foregroundStyle(.secondary)
+            .frame(width: 26, alignment: .trailing)
+            .contentTransition(.numericText())
+            .animation(reduce ? nil : .easeOut(duration: 0.12), value: delays)
+        }
+        .fixedSize().controlSize(.small)
+        .accessibilityLabel(hot ? "Smart delay" : "Auto delay")
+        .accessibilityValue("\(delay.wrappedValue) seconds")
+        .help("How long Peak must stay at the threshold before switching")
         Spacer()
         Text("\(value)°C").monospacedDigit().fontWeight(.semibold).foregroundStyle(tint)
           .contentTransition(.numericText())

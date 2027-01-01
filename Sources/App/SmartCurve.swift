@@ -96,15 +96,27 @@ struct SwitchTemperatures: Equatable {
   }
 }
 
+struct SwitchDelays: Equatable {
+  static let hotRange = 1...10
+  static let coolRange = 5...60
+  let hot: Int
+  let cool: Int
+
+  init(hot: Int = 2, cool: Int = 20) {
+    self.hot = Self.hotRange.contains(hot) ? hot : 2
+    self.cool = Self.coolRange.contains(cool) ? cool : 20
+  }
+}
+
 // A gap between samples breaks the continuous hot or cool interval.
 struct SmartSwitch {
-  static let hotSeconds = 2
-  static let coolSeconds = 20
+  private(set) var remaining: Int?
   private var since: Double?
   private var previous: Double?
 
   mutating func shouldSwitch(at now: Double, peak: Int, running: Bool, eligible: Bool,
-                           thresholds: SwitchTemperatures = SwitchTemperatures()) -> Bool {
+                           thresholds: SwitchTemperatures = SwitchTemperatures(),
+                           delays: SwitchDelays = SwitchDelays()) -> Bool {
     guard eligible, (10..<90).contains(peak),
           running ? peak <= thresholds.cool : peak >= thresholds.hot else {
       self = SmartSwitch()
@@ -114,7 +126,9 @@ struct SmartSwitch {
     previous = now
     let start = since ?? now
     since = start
-    guard now - start >= Double(running ? Self.coolSeconds : Self.hotSeconds) else {
+    let left = Double(running ? delays.cool : delays.hot) - (now - start)
+    if left > 0 {
+      remaining = Int(left.rounded(.up))
       return false
     }
     self = SmartSwitch()
