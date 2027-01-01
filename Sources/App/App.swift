@@ -100,7 +100,6 @@ struct Panel: View {
   @ObservedObject var fans: Fans
   @ObservedObject var monitors: Monitors
   @ObservedObject var app: Delegate
-  @Environment(\.openWindow) private var openWindow
   @Namespace private var selection
   @State private var hovered: Mode?
   @State private var dragging = false
@@ -247,30 +246,17 @@ struct Panel: View {
         }
       }.frame(minHeight: 32).animation(motion, value: fans.hint)
     }.padding(18).frame(width: 420)
-      .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeMainNotification)) {
-        event in
-        if let window = event.object as? NSWindow, window.title == "Vanelet", !(window is NSPanel) {
-          monitors.controls = window
-        }
-      }
       .onReceive(
         NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
       ) { _ in monitors.raisedFromStrip = false }
-      .onAppear {
-        monitors.openWindow = { [openWindow] in openWindow(id: "fans") }
-        monitors.controls = NSApp.windows.first { $0.title == "Vanelet" && !($0 is NSPanel) }
-      }
-      .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) {
-        event in
-        guard let window = event.object as? NSWindow, window === monitors.controls else { return }
-        monitors.controls = nil
-        if !app.background { fans.quit() }
-      }
+
   }
 }
 @main enum Entry {
   @MainActor static func main() {
     switch CommandLine.arguments.dropFirst().first {
+    case "--login-status":
+      print("Open at login: \(SMAppService.mainApp.status.rawValue)")
     case "--check-helper": exit(FanService.check() ? 0 : 1)
     case "--remove-helper":
       do {
@@ -296,9 +282,6 @@ struct Panel: View {
 struct Vanelet: App {
   @NSApplicationDelegateAdaptor(Delegate.self) var delegate
   var body: some Scene {
-    Window("Vanelet", id: "fans") {
-      Panel(fans: delegate.fans, monitors: delegate.monitors, app: delegate)
-    }
-      .windowResizability(.contentSize)
+    Settings { EmptyView() }
   }
 }

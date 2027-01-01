@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import ServiceManagement
 
 // The controller heartbeat and power observers must outlive the window.
 @MainActor final class Delegate: NSObject, NSApplicationDelegate, ObservableObject, NSMenuDelegate {
@@ -14,7 +15,55 @@ import SwiftUI
     }
   }
 
+  @Published private(set) var loginStatus = SMAppService.mainApp.status
+  @Published private(set) var loginError: String?
+
+  func refreshLogin() {
+    loginStatus = SMAppService.mainApp.status
+    loginError = nil
+  }
+
+  func setLogin(_ enabled: Bool) {
+    refreshLogin()
+    do {
+      if enabled {
+        if loginStatus != .enabled { try SMAppService.mainApp.register() }
+        background = true
+      } else {
+        try SMAppService.mainApp.unregister()
+      }
+    } catch {
+      loginError = error.localizedDescription
+    }
+    loginStatus = SMAppService.mainApp.status
+  }
+
+  func applicationDidBecomeActive(_ notification: Notification) {
+    refreshLogin()
+  }
+
+  private func makeWindow() -> NSWindow {
+    let host = NSHostingController(rootView: Panel(fans: fans, monitors: monitors, app: self))
+    host.sizingOptions = [.preferredContentSize, .minSize, .maxSize]
+    let window = NSWindow(contentViewController: host)
+    window.title = "Vanelet"
+    window.styleMask = [.titled, .closable, .miniaturizable]
+    window.isReleasedWhenClosed = false
+    window.isRestorable = false
+    window.center()
+    window.setFrameAutosaveName("Vanelet")
+    return window
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
+    let event = NSAppleEventManager.shared().currentAppleEvent
+    let atLogin = event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+      == keyAELaunchedAsLogInItem || CommandLine.arguments.contains("--background")
+    monitors.makeWindow = { [weak self] in self?.makeWindow() }
+    if atLogin {
+      background = true
+      monitors.pinned = false // Hide only this session. Keep the saved pin preference.
+    }
     if let icon = NSImage(named: "Vanelet") { NSApp.applicationIconImage = icon }
     fans.tick()
     Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
@@ -34,6 +83,7 @@ import SwiftUI
     }
     updatePolicy()
     monitors.refresh(fans)
+    if !atLogin { monitors.showControls() }
   }
 
   func applicationDidChangeScreenParameters(_ notification: Notification) {
@@ -124,8 +174,18 @@ struct BackgroundSettings: View {
       .accessibilityLabel("Settings").help("Settings")
       .popover(isPresented: $showing) {
         VStack(alignment: .leading, spacing: 10) {
+          setting("Open at login", Binding(
+            get: { app.loginStatus == .enabled }, set: app.setLogin))
+            .help("Start in the menu bar without opening windows. Resumes saved Smart switching.")
+          if app.loginStatus == .requiresApproval {
+            Button("Allow in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+              .buttonStyle(.link)
+          } else if let error = app.loginError {
+            Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+          }
           setting("Run in background", $app.background)
-          Text("Close → menu bar · No Dock icon").font(.caption).foregroundStyle(.secondary)
+          Text(app.loginStatus == .enabled ? "Login → menu bar only" : "Close → menu bar · No Dock icon")
+            .font(.caption).foregroundStyle(.secondary)
           Divider()
           setting("Smart switching", Binding(get: { fans.smartCycle }, set: fans.setSwitching))
             .disabled(!fans.smartCycle && !fans.canArm && !(fans.ready && fans.mode == .smart))
@@ -148,6 +208,7 @@ struct BackgroundSettings: View {
             .accessibilityLabel("Reset temperatures and delays")
           }.font(.caption)
         }.fixedSize(horizontal: false, vertical: true).frame(width: 248).padding(16)
+          .onAppear { app.refreshLogin() }
       }
   }
 }

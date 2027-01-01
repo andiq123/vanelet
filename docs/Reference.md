@@ -13,7 +13,7 @@ make install
 
 With the app closed, run
 `/Applications/Vanelet.app/Contents/MacOS/Vanelet --check-helper`
-for an Auto-only connection check. To uninstall, use the same path with
+for an Auto-only connection check. To uninstall, turn off **Open at login** in Vanelet before quitting, then use the same path with
 `--remove-helper` before moving the app to Trash.
 
 ## Release workflow
@@ -44,6 +44,7 @@ Peak and the unpin button. The strip opens upward near the lower edge.
 The power button in the expanded strip or the window quits Vanelet
 and requests macOS control. Command-Q does the same. With Run in background enabled,
 closing the window keeps the current mode active without a Dock icon.
+**Open at login** registers Vanelet with macOS and enables background mode. At login the window and floating monitors stay hidden. A normal launch retains your pin preference.
 Use the menu bar fan to open the window, change monitor visibility,
 disable automatic recovery or quit. Vanelet starts in macOS Auto. If Smart switching was armed, it reconnects to the approved helper after launch or wake and watches fresh readings. The menu bar, window and floating strip show the destination and remaining seconds.
 

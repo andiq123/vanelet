@@ -271,8 +271,8 @@ struct MonitorStrip: View {
 @MainActor final class Monitors: ObservableObject {
   @Published var pinned = UserDefaults.standard.object(forKey: "pinMonitors") as? Bool ?? true
   private var panels: [NSPanel] = []
-  weak var controls: NSWindow?
-  var openWindow: (() -> Void)?
+  private var controls: NSWindow?
+  var makeWindow: (() -> NSWindow?)?
   private weak var fans: Fans?
   var raisedFromStrip = false
 
@@ -289,7 +289,7 @@ struct MonitorStrip: View {
 
   func showControls() {
     NSApp.activate()
-    if controls == nil { openWindow?(); return }
+    if controls == nil { controls = makeWindow?() }
     controls?.deminiaturize(nil)
     controls?.makeKeyAndOrderFront(nil)
     raisedFromStrip = controls != nil
