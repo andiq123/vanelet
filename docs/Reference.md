@@ -42,13 +42,16 @@ either end to show or minimize the main window. Each screen remembers
 its position. Hover to reveal modes, the speed slider, the sensor behind
 Peak and the unpin button. The strip opens upward near the lower edge.
 The power button in the expanded strip or the window quits Vanelet
-and requests macOS control. Command-Q and closing the main window do the same.
+and requests macOS control. Command-Q does the same. With Run in background enabled,
+closing the window keeps the current mode active without a Dock icon.
+Use the menu bar fan to open the window, change monitor visibility,
+disable automatic recovery or quit. Launching Vanelet starts in Auto.
 
 ## Controls
 
 Quit other fan controllers first. Choose a preset or move the slider.
 
-- **Auto · macOS** hands both fans back to macOS. Closing the window does the same.
+- **Auto · macOS** hands both fans back to macOS. Quitting does the same.
 - **Smart · Vanelet** follows the selected temperature source. The curve rises
   from 300 RPM above the starting floor at 55°C to the maximum at 88°C.
   A three-sample median and slower cooling filter suppress brief changes.
@@ -64,8 +67,8 @@ Quit other fan controllers first. Choose a preset or move the slider.
 - **6s test** adds 600 RPM for six seconds after manual mode is detected.
 
 The floor is the highest measured speed, target or minimum at startup.
-Normal control has no duration limit. Only Smart resumes after a thermal
-stop. macOS controls the fans until Peak stays at or below 78°C for 15
+Normal control has no duration limit. Only Smart can resume after a thermal
+stop, with Auto-resume enabled. macOS controls the fans until Peak stays at or below 78°C for 15
 continuous seconds with acceptable thermal pressure and a live controller.
 A repeat trip within two minutes of resuming requires 45 cool seconds.
 Smart ramps from the current macOS speeds and targets. Select Auto to

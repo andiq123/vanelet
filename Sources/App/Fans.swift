@@ -54,8 +54,21 @@ enum Mode: String, CaseIterable {
   private let connected = smc_open()
   private var activity: NSObjectProtocol?
   private var sample = 0
+  @Published var autoResume = UserDefaults.standard.object(forKey: "autoResumeSmart") as? Bool ?? true {
+    didSet {
+      UserDefaults.standard.set(autoResume, forKey: "autoResumeSmart")
+      if !autoResume && cooling { select(.auto) }
+    }
+  }
   private var recovery = SmartRecovery()
   var cooling: Bool { recovery.remaining != nil }
+  var smartCycle: Bool { mode == .smart && autoResume }
+  var menuTitle: String {
+    if cooling { return systemActive ? "Auto → Smart" : "Cooling…" }
+    if mode == .auto { return systemActive ? "Auto" : "Check" }
+    if systemActive || !authorized { return "Starting…" }
+    return smartCycle ? "Smart ↻" : mode.rawValue
+  }
   var recoveryLabel: String {
     "Smart resumes at ≤78°C · \(recovery.remaining ?? 0)s"
   }
@@ -70,7 +83,7 @@ enum Mode: String, CaseIterable {
   }
   var thermalColor: Color { temperature >= 90 ? .red : temperature >= 80 ? .orange : .teal }
   var hint: String {
-    if cooling { return recoveryLabel + " · Auto cancels" }
+    if cooling { return recoveryLabel }
     if !note.isEmpty { return note }
     if mode == .auto && !systemActive { return "Waiting for macOS control of both fans." }
     if !serviceEnabled { return "Enable fan control once in Login Items & Extensions." }
@@ -160,7 +173,7 @@ enum Mode: String, CaseIterable {
       note = "Controller connection timed out."
     }
     if !safe && mode != .auto {
-      if mode == .smart && available && !other {
+      if mode == .smart && autoResume && available && !other {
         recovery.pause(at: now)
       }
       mode = .auto
@@ -191,7 +204,7 @@ enum Mode: String, CaseIterable {
       if event != 0 && event != 63 {
         // T is a verified heat stop. A acknowledges our own Auto request.
         // Neither should erase a pending cooldown or undo a user's cancellation.
-        if event == 84 && mode == .smart && available && !other {
+        if event == 84 && mode == .smart && autoResume && available && !other {
           recovery.pause(at: now)
         }
         if event == 84 || (event == 65 && cooling) {

@@ -17,8 +17,8 @@ See what’s heating up your Mac and adjust both fans from a floating monitor. B
 
 **Auto** gives control to macOS. **Boost** adds 1,200 RPM. **Manual** sets one speed for both fans.
 
-Pin the monitor, drag it into place and hover to reveal controls. Click either end to show or minimize the window.
+Turn on **Settings → Run in background** to close the window and hide the Dock icon. Use the menu bar fan to reopen Vanelet, show the floating monitor or quit. Drag the monitor to move it and hover for controls.
 
-At 90°C, Vanelet returns control to macOS. Smart resumes after cooling. Select Auto to cancel.
+**Smart ↻** means automatic recovery is on. At 90°C, macOS takes over. **Auto → Smart** means Smart will resume after cooling. Choose **Stay in Auto** to cancel once or turn off **Auto-resume** to keep it off.
 
 > Experimental, development-signed and unnotarized. Gatekeeper may block the download. [Build from source](docs/Reference.md#build).

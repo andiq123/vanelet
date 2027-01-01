@@ -97,13 +97,14 @@ struct QuitButton: View {
 }
 
 struct Panel: View {
-  @StateObject private var fans = Fans()
-  @StateObject private var monitors = Monitors()
+  @ObservedObject var fans: Fans
+  @ObservedObject var monitors: Monitors
+  @ObservedObject var app: Delegate
+  @Environment(\.openWindow) private var openWindow
   @Namespace private var selection
   @State private var hovered: Mode?
   @State private var dragging = false
   @Environment(\.accessibilityReduceMotion) private var reduce
-  private let timer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
   private var thermal: Color { fans.thermalColor }
   private var motion: Animation? { reduce ? nil : .easeInOut(duration: 0.22) }
   var body: some View {
@@ -130,6 +131,7 @@ struct Panel: View {
         )
         .accessibilityLabel(monitors.pinned ? "Unpin monitors" : "Pin monitors")
         .keyboardShortcut("p", modifiers: [.command, .shift])
+        BackgroundSettings(app: app, monitors: monitors, fans: fans)
         QuitButton(quit: fans.quit)
       }
       HStack(spacing: 16) {
@@ -218,7 +220,13 @@ struct Panel: View {
         Text(fans.hint).font(.caption).foregroundStyle(.secondary).fixedSize(
           horizontal: false, vertical: true)
         Spacer()
-        if !fans.busy && !fans.serviceEnabled {
+        if fans.cooling {
+          Button("Stay in Auto") { fans.select(.auto) }
+        } else if fans.mode == .smart {
+          Toggle("Auto-resume", isOn: $fans.autoResume)
+            .toggleStyle(.switch).controlSize(.small).tint(.teal)
+            .help("Let macOS cool the Mac, then resume Smart automatically.")
+        } else if !fans.busy && !fans.serviceEnabled {
           Button {
             fans.authorize()
           } label: {
@@ -235,46 +243,26 @@ struct Panel: View {
         }
       }.frame(minHeight: 32).animation(motion, value: fans.hint)
     }.padding(18).frame(width: 420)
-      .onReceive(timer) { _ in fans.tick() }
-      .onReceive(
-        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
-      ) { _ in fans.systemSleep() }
-      .onReceive(
-        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
-      ) { _ in fans.systemSleep() }
-      .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification))
-    { _ in fans.closeSession() }
-      .onReceive(
-        NotificationCenter.default.publisher(
-          for: NSApplication.didChangeScreenParametersNotification)
-      ) { _ in monitors.refresh(fans) }
       .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeMainNotification)) {
         event in
-        if let window = event.object as? NSWindow, !(window is NSPanel) {
+        if let window = event.object as? NSWindow, window.title == "Vanelet", !(window is NSPanel) {
           monitors.controls = window
         }
       }
       .onReceive(
         NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
       ) { _ in monitors.raisedFromStrip = false }
-      .onChange(of: monitors.pinned) { monitors.refresh(fans) }
       .onAppear {
-        fans.tick()
+        monitors.openWindow = { [openWindow] in openWindow(id: "fans") }
         monitors.controls = NSApp.windows.first { $0.title == "Vanelet" && !($0 is NSPanel) }
-        monitors.refresh(fans)
       }
       .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) {
         event in
         guard let window = event.object as? NSWindow, window === monitors.controls else { return }
-        fans.quit()
+        monitors.controls = nil
+        if !app.background { fans.quit() }
       }
   }
-}
-final class Delegate: NSObject, NSApplicationDelegate {
-  func applicationDidFinishLaunching(_ notification: Notification) {
-    if let icon = NSImage(named: "Vanelet") { NSApp.applicationIconImage = icon }
-  }
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 @main enum Entry {
   @MainActor static func main() {
@@ -304,7 +292,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
 struct Vanelet: App {
   @NSApplicationDelegateAdaptor(Delegate.self) var delegate
   var body: some Scene {
-    Window("Vanelet", id: "fans") { Panel() }
+    Window("Vanelet", id: "fans") {
+      Panel(fans: delegate.fans, monitors: delegate.monitors, app: delegate)
+    }
       .windowResizability(.contentSize)
   }
 }

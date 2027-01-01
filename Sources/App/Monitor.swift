@@ -114,7 +114,7 @@ struct MonitorStrip: View {
       windowHandle {
         Image(
           systemName: fans.systemActive
-            ? (fans.cooling ? "hourglass" : Mode.auto.symbol) : fans.mode == .auto ? "exclamationmark.triangle" : fans.mode.symbol
+            ? (fans.cooling ? "hourglass" : Mode.auto.symbol) : fans.mode == .auto ? "exclamationmark.triangle" : (fans.smartCycle ? "arrow.triangle.2.circlepath" : fans.mode.symbol)
         )
         .foregroundStyle(.teal).frame(width: 14)
         Text(
@@ -263,6 +263,8 @@ struct MonitorStrip: View {
   @Published var pinned = UserDefaults.standard.object(forKey: "pinMonitors") as? Bool ?? true
   private var panels: [NSPanel] = []
   weak var controls: NSWindow?
+  var openWindow: (() -> Void)?
+  private weak var fans: Fans?
   var raisedFromStrip = false
 
   func toggleWindow() {
@@ -278,9 +280,7 @@ struct MonitorStrip: View {
 
   func showControls() {
     NSApp.activate()
-    if controls == nil {
-      controls = NSApp.windows.first { $0.title == "Vanelet" && !($0 is NSPanel) }
-    }
+    if controls == nil { openWindow?(); return }
     controls?.deminiaturize(nil)
     controls?.makeKeyAndOrderFront(nil)
     raisedFromStrip = controls != nil
@@ -289,10 +289,11 @@ struct MonitorStrip: View {
   func toggle() {
     pinned.toggle()
     UserDefaults.standard.set(pinned, forKey: "pinMonitors")
-    if !pinned { showControls() }
+    if let fans { refresh(fans) }
   }
 
   func refresh(_ fans: Fans) {
+    self.fans = fans
     for panel in panels {
       panel.orderOut(nil)
       panel.contentView = nil
