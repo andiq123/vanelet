@@ -1,187 +1,24 @@
 # Vanelet
 
-A native fan monitor and controller for the M4 Pro MacBook Pro **Mac16,8**.
-See live chip, CPU and GPU temperatures in a floating strip. Choose macOS
-Auto, temperature-based Smart, Boost or manual RPM control.
+See what’s heating up your Mac and adjust both fans from a floating monitor. Built for **MacBook Pro with M4 Pro (Mac16,8)**.
 
-[**Download Vanelet.dmg**](https://github.com/andiq123/vanelet/releases/latest/download/Vanelet.dmg) · [Releases and checksums](https://github.com/andiq123/vanelet/releases)
+[**Download Vanelet.dmg**](https://github.com/andiq123/vanelet/releases/latest/download/Vanelet.dmg) · [Releases](https://github.com/andiq123/vanelet/releases) · [Technical guide](docs/Reference.md)
 
-**Experimental.** Tested on Mac16,8 with macOS 27.0.1. Uses private
-hardware interfaces. The download is Apple Development signed and
-has no notarization. Gatekeeper may block it on other Macs. Use the
-source build with your own signing identity if needed.
+<p align="center">
+  <img src="docs/monitor.png" width="346" alt="Floating monitor showing peak chip, CPU and GPU temperatures and both fan speeds"><br><br>
+  <img src="docs/vanelet.png" width="420" alt="Vanelet in Smart mode with a 30-second temperature chart and live fan speeds">
+</p>
 
-## Install
+## Get started
 
-Quit any earlier copy. Open the DMG, drag Vanelet.app into
-Applications and open it there. Monitoring works immediately. To control
-fans, click Enable and allow the background helper in System Settings
-under General → Login Items & Extensions. macOS retains the approval.
-Vanelet never stores an administrator password.
+1. Open the DMG and drag **Vanelet** into **Applications**. Launch it there.
+2. To control fans, quit other fan utilities and click **Enable**. Allow Vanelet in **System Settings → General → Login Items & Extensions**.
+3. Choose **Smart** for gradual cooling. Click **Peak** for the hottest chip, CPU or GPU sensor, or select **CPU** or **GPU** directly.
 
-## Build
+**Auto** gives control to macOS. **Boost** adds 1,200 RPM. **Manual** sets one speed for both fans.
 
-Build with Xcode, Rust 1.89 or later and an Apple Development identity.
-The native interface is in Sources/App, the Rust worker and supervisor in
-Sources/Controller and the IOKit bridge in Sources/Hardware.
+Pin the monitor, drag it into place and hover to reveal controls. Click either end to show or minimize the window.
 
-```sh
-make test release
-make install
-```
+At 90°C, Vanelet returns control to macOS. Smart resumes after cooling. Select Auto to cancel.
 
-With the app closed, run
-`/Applications/Vanelet.app/Contents/MacOS/Vanelet --check-helper`
-for an Auto-only connection check. To uninstall, use the same path with
-`--remove-helper` before moving the app to Trash.
-
-## Release workflow
-
-The marketing version and build number live in `Resources/Info.plist`.
-Run `make bump` for a patch or `make bump PART=minor` or `PART=major`.
-Commit the resulting plist and changes, then push main. GitHub Actions
-tests the controller and thermal curve, builds on Apple silicon and checks
-the mounted DMG. CI uses ad hoc signatures for verification only.
-
-On the signing Mac, run `make publish` with GitHub CLI authenticated.
-It waits for the matching GitHub build, rebuilds from the committed
-source with a local signing identity, verifies the mounted app and
-publishes a versioned GitHub release with a DMG and SHA-256 checksum.
-Existing release versions are refused. The stable download link above
-follows the latest release. Verify a download with
-`shasum -a 256 -c Vanelet.dmg.sha256` in the folder containing both files.
-
-## Pinned readings
-
-The pin button or Shift-Command-P toggles a translucent live strip on each
-display. Click Peak, CPU or GPU to choose what Smart follows. The
-highlight shows the saved choice. Changing this setting leaves the current
-mode alone. Drag the mode or RPM section to move the strip, or click
-either end to show or minimize the main window. Each screen remembers
-its position. Hover to reveal modes, the speed slider, the sensor behind
-Peak and the unpin button. The strip opens upward near the lower edge.
-The power button in the expanded strip or the window quits Vanelet
-and requests macOS control. Command-Q and closing the main window do the same.
-
-## Controls
-
-Quit other fan controllers first. Choose a preset or move the slider.
-
-- **Auto · macOS** hands both fans back to macOS. Closing the window does the same.
-- **Smart · Vanelet** follows the selected temperature source. The curve rises
-  from 300 RPM above the starting floor at 55°C to the maximum at 88°C.
-  A three-sample median and slower cooling filter suppress brief changes.
-  Every half second, the target can rise by 200 RPM, or 400 RPM at a
-  median of 82°C or more. It holds until demand stays over 150 RPM below
-  the target for eight samples, then falls by up to 80 RPM per sample.
-  Increases under 100 RPM are ignored. Thermal protection and Auto
-  bypass the curve.
-- **Boost** adds 1200 RPM to the starting floor, capped at 7826.
-- **Manual** sets one target for both fans. Move the slider to change it
-  live. While running, each controller update can increase the target by
-  500 RPM or decrease it by 300. Auto and recovery bypass this ramp.
-- **6s test** adds 600 RPM for six seconds after manual mode is detected.
-
-The floor is the highest measured speed, target or minimum at startup.
-Normal control has no duration limit. Only Smart resumes after a thermal
-stop. macOS controls the fans until Peak stays at or below 78°C for 15
-continuous seconds with acceptable thermal pressure and a live controller.
-A repeat trip within two minutes of resuming requires 45 cool seconds.
-Smart ramps from the current macOS speeds and targets. Select Auto to
-cancel the countdown. Sleep, quitting, missing required readings, another
-controller or a lost session cancel recovery. Manual and Boost stay off. The app does not intentionally prevent
-idle sleep. The chart shows up to 30 seconds of peak readings. Rotor
-animation is illustrative and slows or speeds up with measured RPM.
-
-## Temperature sources
-
-The **Smart** menu saves a choice of Peak, CPU or GPU. Peak uses the
-highest eligible reading across 16 monitored keys. The live label identifies
-the current leader independently of the chosen source. CPU E and CPU P
-are efficiency and performance readings. Chip covers TCMb and TCMz.
-The exact physical sensor locations are undocumented. The grouping uses
-[this M4 sensor map](https://github.com/exelban/stats/blob/master/Modules/Sensors/values.swift)
-and readings observed on this Mac.
-
-The controller excludes idle performance readings at 40°C or below 10°C
-and ignores missing optional performance keys. A required sensor failure
-or a rounded-up reading of 90°C or higher stops the override regardless
-of source. Before smoothing, Smart limits the difference between its
-input and the hottest reading to 8°C. These are app settings, not Apple
-limits. The controller only accepts Mac16,8 and its observed fan limits.
-The UI also checks
-macOS thermal pressure, competing Macs Fan Control and sleep notifications.
-This cannot guarantee recovery under a system crash, simultaneous loss
-of both helper processes, sleep before cleanup or firmware failure.
-If recovery cannot be confirmed, stop heavy workloads and restart the Mac.
-
-## Independent read-only probe
-
-No administrator privileges required.
-
-```sh
-make probe
-./build/vanelet sensors
-smartctl -A /dev/disk0   # optional, internal SSD on this Mac
-```
-
-## Interpreting a snapshot
-
-The probe reads the private AppleSMC interface through IOKit. It requests key
-metadata (9), bytes (5) and key names by index (8). It has no write command.
-Unsupported values appear as nan. The ABI may change with macOS or hardware.
-
-| Key | Meaning |
-| --- | --- |
-| FNum | Fan count |
-| F0Ac, F1Ac | Measured RPM |
-| F0Tg, F1Tg | Target RPM, which may differ from measured speed while ramping |
-| F0Mn, F1Mn and F0Mx, F1Mx | Reported limits, 2317 to 7826 RPM on this machine |
-| F0Md, F1Md | Modes 0 and 3 indicate macOS control when Ftst is clear. Mode 1 is forced |
-| Ftst | Shared test flag, observed at 0 in automatic mode |
-
-The sensor scan lists candidate T keys with numeric readings between 0 and
-130. Names, units and locations need model-specific validation. Several Tp
-keys returned 40.0 simultaneously. Idle clusters can give fixed readings.
-Check changes under normal workloads and sleep/wake before choosing inputs.
-SMART supplies separate drive telemetry and has no fan control role.
-
-## Controller design
-
-[Stats' SMC code](https://github.com/exelban/stats/blob/master/SMC/smc.swift)
-uses per-fan mode and target keys. [M4 reports](https://github.com/exelban/stats/issues/2928)
-describe a shared Ftst override that can affect both fans. The worker
-checks hardware readback and restores both modes and the shared flag on exit.
-It listens for system power notifications and defers acknowledging a sleep
-request until after recovery. The window independently requests Auto on
-sleep and wake.
-The UI serves RPM requests over a local socket with peer checks. A missed
-reply triggers recovery after two seconds. A separate supervisor holds an
-exclusive lock, monitors worker pulses and attempts recovery independently
-if the worker crashes or stalls. The signed on-demand service authenticates the
-app and checks the console user. The app verifies the service before
-accepting the socket. The supervisor stages its embedded signed worker
-in a root-only executable file for the session, removes it on exit and
-waits up to 30 seconds for another connection before exiting.
-
-[Macs Fan Control features](https://crystalidea.com/macs-fan-control) and
-[release notes on sensor behavior](https://crystalidea.com/macs-fan-control/release-notes).
-
-## Local verification
-
-On Mac16,8 with macOS 27.0.1, the independent probe verified the following
-during development.
-
-- The six-second test reached 3107 RPM and returned to automatic control.
-- On a real sleep request while running at 4100 RPM, both mode keys and
-  Ftst read zero within one second. The power log showed display off/on
-  but did not confirm deep sleep. Smart worked afterwards without a prompt.
-- Force-killing the UI with both targets at 5930 RPM restored Auto in
-  approximately 0.7 seconds. Both helper processes exited.
-- After adding the live ramp, both targets moved from 3704 to 5300 to
-  3500 RPM in steps. Auto returned them to 2317 and 2502 RPM.
-
-Run `make test` for Smart spike, load and cooldown checks and simulated disconnect, sleep, write failure, range,
-ramp, recovery and extended-session checks. The extended test exercises
-14,400 controller iterations without wall-clock delays. Extended hardware
-operation and deep sleep remain unverified.
+> Experimental, development-signed and unnotarized. Gatekeeper may block the download. [Build from source](docs/Reference.md#build).
