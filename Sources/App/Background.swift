@@ -78,16 +78,16 @@ import SwiftUI
     }
     let peak = fans.temperature > 0 ? " · \(fans.temperature)°C" : ""
     add(fans.status + peak, nil)
-    if fans.cooling { add(fans.recoveryLabel, nil) }
+    if fans.standby { add(fans.hint, nil) }
     menu.addItem(.separator())
     add("Open Vanelet", #selector(openApp))
     add(monitors.pinned ? "Hide Monitors" : "Show Monitors", #selector(toggleMonitors))
-    if fans.mode == .smart || fans.cooling {
-      add("Resume Smart after cooling", #selector(toggleResume))
-      menu.items.last?.state = fans.autoResume ? .on : .off
+    if fans.selectedMode == .smart {
+      add("Smart switching", #selector(toggleSwitching))
+      menu.items.last?.state = fans.smartSwitching ? .on : .off
     }
-    if fans.mode != .auto || fans.cooling {
-      add(fans.cooling ? "Stay in Auto" : "Return to macOS Auto", #selector(stop))
+    if fans.selectedMode != .auto {
+      add(fans.standby ? "Stay in Auto" : "Return to macOS Auto", #selector(stop))
     }
     menu.addItem(.separator())
     add("Quit Vanelet", #selector(quit), key: "q")
@@ -95,7 +95,7 @@ import SwiftUI
 
   @objc private func openApp() { monitors.showControls() }
   @objc private func toggleMonitors() { monitors.toggle() }
-  @objc private func toggleResume() { fans.autoResume.toggle() }
+  @objc private func toggleSwitching() { fans.smartSwitching.toggle() }
   @objc private func stop() { fans.select(.auto) }
   @objc private func quit() { fans.quit() }
 }
@@ -114,17 +114,23 @@ struct BackgroundSettings: View {
         VStack(alignment: .leading, spacing: 10) {
           Toggle("Run in background", isOn: $app.background).toggleStyle(.switch)
             .tint(.teal).font(.headline)
-          Text("Hide the Dock icon and keep fan control active when you close the window. Reopen from the fan icon in the menu bar.")
-          Toggle("Show floating monitors", isOn: Binding(
+          Text("Close → menu bar · No Dock icon").font(.caption).foregroundStyle(.secondary)
+          Toggle("Floating monitors", isOn: Binding(
             get: { monitors.pinned }, set: { _ in monitors.toggle() }
           )).toggleStyle(.switch).tint(.teal)
           Divider()
-          Toggle("Resume Smart after cooling", isOn: $fans.autoResume)
+          Toggle("Smart switching", isOn: $fans.smartSwitching)
             .toggleStyle(.switch).tint(.teal)
-          Text("Smart → macOS Auto at 90°C → Smart after 15s at or below 78°C. A repeat trip extends the wait to 45s.")
-            .font(.caption).foregroundStyle(.secondary)
-          Text("Quit or sleep returns both fans to macOS.")
-            .font(.caption).foregroundStyle(.secondary)
+          HStack {
+            Label("≥\(SmartSwitch.hot)° → Smart", systemImage: "arrow.up")
+              .foregroundStyle(.orange)
+            Spacer()
+            Label("≤\(SmartSwitch.cool)° → Auto", systemImage: "arrow.down")
+              .foregroundStyle(.teal)
+          }.font(.callout.weight(.medium)).monospacedDigit()
+            .opacity(fans.smartSwitching ? 1 : 0.5)
+            .help("Peak ≥70°C for 2s starts Smart. Peak ≤60°C for 20s returns to macOS.")
+          Text("90°C · Safety override → macOS").font(.caption).foregroundStyle(.secondary)
         }.fixedSize(horizontal: false, vertical: true).frame(width: 248).padding(16)
       }
   }

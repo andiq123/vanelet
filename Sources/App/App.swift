@@ -178,7 +178,7 @@ struct Panel: View {
       }
       HStack(spacing: 5) {
         ForEach(Mode.allCases, id: \.self) { option in
-          let selected = fans.mode == option
+          let selected = fans.selectedMode == option
           Button {
             withAnimation(motion) { fans.select(option) }
           } label: {
@@ -206,7 +206,7 @@ struct Panel: View {
             .accessibilityLabel("\(option.rawValue), \(option.subtitle)")
             .accessibilityAddTraits(selected ? .isSelected : [])
         }
-      }.animation(motion, value: fans.mode)
+      }.animation(motion, value: fans.selectedMode)
       HStack {
         Text("Both fans").font(.callout)
         SpeedSlider(fans: fans, dragging: $dragging)
@@ -222,10 +222,10 @@ struct Panel: View {
         Spacer()
         if fans.cooling {
           Button("Stay in Auto") { fans.select(.auto) }
-        } else if fans.mode == .smart {
-          Toggle("Auto-resume", isOn: $fans.autoResume)
+        } else if fans.selectedMode == .smart {
+          Toggle("Auto ↔ Smart", isOn: $fans.smartSwitching)
             .toggleStyle(.switch).controlSize(.small).tint(.teal)
-            .help("Let macOS cool the Mac, then resume Smart automatically.")
+            .help("Switch to Smart when hot and macOS Auto when cool.")
         } else if !fans.busy && !fans.serviceEnabled {
           Button {
             fans.authorize()

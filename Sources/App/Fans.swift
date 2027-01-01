@@ -54,23 +54,31 @@ enum Mode: String, CaseIterable {
   private let connected = smc_open()
   private var activity: NSObjectProtocol?
   private var sample = 0
-  @Published var autoResume = UserDefaults.standard.object(forKey: "autoResumeSmart") as? Bool ?? true {
+  @Published var smartSwitching = UserDefaults.standard.object(forKey: "autoResumeSmart") as? Bool ?? true {
     didSet {
-      UserDefaults.standard.set(autoResume, forKey: "autoResumeSmart")
-      if !autoResume && cooling { select(.auto) }
+      UserDefaults.standard.set(smartSwitching, forKey: "autoResumeSmart")
+      switchTimer = SmartSwitch()
+      if !smartSwitching {
+        if standby { select(.auto) }
+        recovery = SmartRecovery()
+      }
     }
   }
   private var recovery = SmartRecovery()
+  private var switchTimer = SmartSwitch()
+  @Published private(set) var standby = false
+  var selectedMode: Mode { standby ? .smart : mode }
   var cooling: Bool { recovery.remaining != nil }
-  var smartCycle: Bool { mode == .smart && autoResume }
+  var smartCycle: Bool { selectedMode == .smart && smartSwitching }
   var menuTitle: String {
-    if cooling { return systemActive ? "Auto → Smart" : "Cooling…" }
+    if cooling { return "Protection" }
+    if standby && systemActive { return "Auto ↻" }
     if mode == .auto { return systemActive ? "Auto" : "Check" }
     if systemActive || !authorized { return "Starting…" }
     return smartCycle ? "Smart ↻" : mode.rawValue
   }
   var recoveryLabel: String {
-    "Smart resumes at ≤78°C · \(recovery.remaining ?? 0)s"
+    "Safety hold · ≤78°C · \(recovery.remaining ?? 0)s"
   }
   private var curve = SmartCurve(temperature: 55)
 
@@ -84,6 +92,7 @@ enum Mode: String, CaseIterable {
   var thermalColor: Color { temperature >= 90 ? .red : temperature >= 80 ? .orange : .teal }
   var hint: String {
     if cooling { return recoveryLabel }
+    if standby { return "macOS Auto · ≥\(SmartSwitch.hot)° → Smart" }
     if !note.isEmpty { return note }
     if mode == .auto && !systemActive { return "Waiting for macOS control of both fans." }
     if !serviceEnabled { return "Enable fan control once in Login Items & Extensions." }
@@ -94,7 +103,8 @@ enum Mode: String, CaseIterable {
       return authorized
         ? "macOS controls both fans · Controls unlocked"
         : "macOS controls both fans. Smart uses Vanelet’s curve."
-    case .smart: return readings.smartSummary(source) + " · Auto at 90°C"
+    case .smart:
+      return readings.smartSummary(source) + (smartSwitching ? " · ≤\(SmartSwitch.cool)° → Auto" : " · Safety at 90°C")
     case .boost: return "1,200 RPM above starting speed · Auto at 90°C"
     case .manual: return "Changes apply live · Auto at 90°C"
     }
@@ -102,7 +112,17 @@ enum Mode: String, CaseIterable {
 
   func select(_ newMode: Mode, test: Bool = false) {
     guard newMode == .auto || ready else { return }
+    if newMode == .smart && standby { return }
     recovery = SmartRecovery()
+    switchTimer = SmartSwitch()
+    standby = false
+    if newMode == .smart && smartSwitching && mode == .auto {
+      if !busy { authorize() }
+      guard busy else { return }
+      standby = true
+      note = ""
+      return
+    }
     startMode(newMode, test: test)
   }
 
@@ -163,8 +183,8 @@ enum Mode: String, CaseIterable {
     let available = (speeds + targets).allSatisfy { $0 >= 0 } && readings.available
     let pressure = ProcessInfo.processInfo.thermalState.rawValue
     let safe = available && readings.valid && pressure < 2 && !other
-    if cooling && (!available || other) {
-      recovery = SmartRecovery()
+    if standby && (!available || other) {
+      select(.auto)
       note = "Smart canceled · Check sensors and fan control"
     }
     if mode == .auto && auto { minimum = min(7826, max(2317, (speeds + targets).max() ?? 0)) }
@@ -172,8 +192,10 @@ enum Mode: String, CaseIterable {
       closeSession()
       note = "Controller connection timed out."
     }
+    if standby && !safe && available && !other { recovery.pause(at: now) }
     if !safe && mode != .auto {
-      if mode == .smart && autoResume && available && !other {
+      if mode == .smart && smartSwitching && available && !other {
+        standby = true
         recovery.pause(at: now)
       }
       mode = .auto
@@ -204,10 +226,11 @@ enum Mode: String, CaseIterable {
       if event != 0 && event != 63 {
         // T is a verified heat stop. A acknowledges our own Auto request.
         // Neither should erase a pending cooldown or undo a user's cancellation.
-        if event == 84 && mode == .smart && autoResume && available && !other {
+        if event == 84 && smartCycle && available && !other {
+          standby = true
           recovery.pause(at: now)
         }
-        if event == 84 || (event == 65 && cooling) {
+        if event == 84 || (event == 65 && standby) {
           startMode(.auto)
         } else {
           select(.auto)
@@ -225,21 +248,29 @@ enum Mode: String, CaseIterable {
       }
     }
     ready = safe && (mode != .auto || auto) && (!busy || (authorized && client >= 0))
-    if recovery.update(at: now, peak: temperature, eligible: ready && authorized && auto) {
-      startMode(.smart)
+    if cooling {
+      // Clearing the safety hold only re-arms the temperature thresholds.
+      switchTimer = SmartSwitch()
+      _ = recovery.update(at: now, peak: temperature, eligible: ready && authorized && auto)
+    } else if smartCycle && switchTimer.shouldSwitch(
+      at: now, peak: temperature, running: !standby,
+      eligible: ready && authorized && (standby ? auto : manual)
+    ) {
+      standby.toggle()
+      startMode(standby ? .auto : .smart)
     }
     if other {
       status = "Quit Macs Fan Control"
     } else if mode == .auto && !auto {
       status = busy ? "Checking recovery…" : "Check fan control"
     } else if cooling {
-      status = "macOS · Smart paused"
+      status = "Safety hold"
     } else if !safe {
       status = "Thermal protection"
     } else if busy && !authorized {
       status = "Connecting…"
     } else if mode == .auto {
-      status = "macOS · Auto"
+      status = standby ? "Auto ↻ Smart" : "macOS · Auto"
     } else if !manual {
       status = "Starting…"
     } else if testing {
@@ -250,6 +281,8 @@ enum Mode: String, CaseIterable {
   }
 
   func closeSession() {
+    standby = false
+    switchTimer = SmartSwitch()
     recovery = SmartRecovery()
     connectionID = UUID()
     mode = .auto

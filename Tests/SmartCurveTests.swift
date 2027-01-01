@@ -24,6 +24,21 @@ struct SmartCurveTests {
     precondition(rpm <= 2950)
     var high = SmartCurve(temperature: 88)
     precondition(high.next(temperature: 88, minimum: 7800, current: 7826) == 7826)
+    var cycle = SmartSwitch()
+    func change(_ t: Int, _ peak: Int, running: Bool = false, eligible: Bool = true) -> Bool {
+      cycle.shouldSwitch(at: Double(t), peak: peak, running: running, eligible: eligible)
+    }
+    for t in 0...30 { precondition(!change(t, 59)) }
+    precondition(!change(31, 82) && !change(32, 69))
+    precondition(!change(33, 70) && !change(34, 70) && change(35, 70))
+    for t in 36...55 { precondition(!change(t, 60, running: true)) }
+    precondition(!change(56, 61, running: true))
+    for t in 57...76 { precondition(!change(t, 60, running: true)) }
+    precondition(change(77, 60, running: true))
+    precondition(!change(78, 70) && !change(81, 75))
+    precondition(!change(82, 77, eligible: false))
+    precondition(!change(83, 80) && !change(84, 80) && !change(85, 90))
+    print("Smart switching passed hot, cool, interruption, gap and cutoff checks.")
     var recovery = SmartRecovery()
     func sample(_ time: Int, _ peak: Int = 78, eligible: Bool = true) -> Bool {
       recovery.update(at: Double(time), peak: peak, eligible: eligible)

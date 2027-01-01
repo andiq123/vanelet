@@ -114,7 +114,7 @@ struct MonitorStrip: View {
       windowHandle {
         Image(
           systemName: fans.systemActive
-            ? (fans.cooling ? "hourglass" : Mode.auto.symbol) : fans.mode == .auto ? "exclamationmark.triangle" : (fans.smartCycle ? "arrow.triangle.2.circlepath" : fans.mode.symbol)
+            ? (fans.cooling ? "hourglass" : fans.standby ? "arrow.triangle.2.circlepath" : Mode.auto.symbol) : fans.mode == .auto ? "exclamationmark.triangle" : (fans.smartCycle ? "arrow.triangle.2.circlepath" : fans.mode.symbol)
         )
         .foregroundStyle(.teal).frame(width: 14)
         Text(
@@ -181,7 +181,7 @@ struct MonitorStrip: View {
     VStack(spacing: 5) {
       HStack(spacing: 3) {
         ForEach(Mode.allCases, id: \.self) { item in
-          let selected = fans.mode == item
+          let selected = fans.selectedMode == item
           Button {
             fans.select(item)
           } label: {
@@ -203,7 +203,7 @@ struct MonitorStrip: View {
             .help("\(item.rawValue) · \(item.subtitle)")
             .accessibilityAddTraits(selected ? .isSelected : [])
         }
-      }.animation(motion, value: fans.mode)
+      }.animation(motion, value: fans.selectedMode)
       HStack(spacing: 6) {
         SpeedSlider(fans: fans, dragging: $sliding).controlSize(.small)
         Text(fans.mode == .auto ? "Auto" : "\(Int(fans.rpm)) RPM")
@@ -211,10 +211,10 @@ struct MonitorStrip: View {
       }
       HStack(spacing: 5) {
         VStack(alignment: .leading, spacing: 1) {
-          Text(fans.cooling ? fans.recoveryLabel : fans.readings.smartSummary(fans.source))
+          Text(fans.standby ? fans.hint : fans.readings.smartSummary(fans.source))
             .font(.system(size: 11, weight: .medium)).monospacedDigit()
             .contentTransition(.opacity).animation(motion, value: fans.source)
-            .help(fans.cooling ? "Select macOS to cancel Smart recovery." : "Smart uses at least Peak minus 8°C before smoothing.")
+            .help(fans.standby ? "Select macOS to stop switching." : "Smart uses at least Peak minus 8°C before smoothing.")
           Text("Peak = hottest sensor now · \(fans.readings.leader) (\(fans.readings.key))")
             .font(.system(size: 10)).foregroundStyle(.secondary)
             .contentTransition(.opacity).animation(motion, value: fans.readings.key)

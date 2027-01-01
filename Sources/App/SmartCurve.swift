@@ -70,3 +70,30 @@ struct SmartRecovery {
     return true
   }
 }
+
+// A gap between samples breaks the continuous hot or cool interval.
+struct SmartSwitch {
+  static let hot = 70
+  static let cool = 60
+  static let hotSeconds = 2
+  static let coolSeconds = 20
+  private var since: Double?
+  private var previous: Double?
+
+  mutating func shouldSwitch(at now: Double, peak: Int, running: Bool, eligible: Bool) -> Bool {
+    guard eligible, (10..<90).contains(peak),
+          running ? peak <= Self.cool : peak >= Self.hot else {
+      self = SmartSwitch()
+      return false
+    }
+    if let previous, now - previous > 1 { since = nil }
+    previous = now
+    let start = since ?? now
+    since = start
+    guard now - start >= Double(running ? Self.coolSeconds : Self.hotSeconds) else {
+      return false
+    }
+    self = SmartSwitch()
+    return true
+  }
+}

@@ -67,13 +67,21 @@ Quit other fan controllers first. Choose a preset or move the slider.
 - **6s test** adds 600 RPM for six seconds after manual mode is detected.
 
 The floor is the highest measured speed, target or minimum at startup.
-Normal control has no duration limit. Only Smart can resume after a thermal
-stop, with Auto-resume enabled. macOS controls the fans until Peak stays at or below 78°C for 15
-continuous seconds with acceptable thermal pressure and a live controller.
-A repeat trip within two minutes of resuming requires 45 cool seconds.
-Smart ramps from the current macOS speeds and targets. Select Auto to
-cancel the countdown. Sleep, quitting, missing required readings, another
-controller or a lost session cancel recovery. Manual and Boost stay off. The app does not intentionally prevent
+Normal control has no duration limit. Choose Smart with Smart switching
+enabled to arm the cycle. Peak controls the handoff even if CPU or GPU
+is selected for the speed curve. At 70°C or above for two continuous
+seconds, Smart takes over. At 60°C or below for 20 continuous seconds,
+macOS takes over. Between thresholds the current controller stays active.
+
+The independent safety cutoff at 90°C immediately requests macOS control.
+After a safety stop the cycle re-arms only after 15 seconds at or below
+78°C with acceptable thermal pressure. A repeat trip within two minutes
+extends this to 45 seconds. Re-arming still requires the hot threshold
+before Smart takes control. Selecting Auto, sleeping, quitting, missing
+required readings, another detected fan controller or a lost session
+cancels the cycle. Manual and Boost never restart automatically.
+
+The app does not intentionally prevent
 idle sleep. The chart shows up to 30 seconds of peak readings. Rotor
 animation is illustrative and slows or speeds up with measured RPM.
 
